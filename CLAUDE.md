@@ -32,3 +32,16 @@ ci: Pages の配信元が GitHub Actions でなければデプロイ前に止め
 - ゲームルールは [learn/RULES.md](learn/RULES.md) が正。ルールを変えるときは、学習側 (`learn/src/env/`) と Web 側 (`web/src/game/`) を同じように直し、両方のテスト (`just test` と `just web-test`) を通す。
   Web のルール画面 (`web/src/components/RulesScreen.tsx`) の説明も合わせて直す。
 - AI の入力 (観測) の仕様を変えたら、`learn/src/env/observation.rs` と `web/src/ai/observation.ts` を揃え、モデルを学習し直す。
+
+## 学習の評価の対戦相手
+
+- **勝率のグラフ (`docs/training/winrate-<幅>x<高さ>.png`) の対戦相手 (旧モデル) は、途中で変えない。**
+  1 つのグラフの中では、学習の最初から最後まで同じモデルと対戦させる。
+  - いまの相手は、学習の設定を見直す前に学習したモデル (コミット 8624940 の時点の main にある `model/recent-model/snake-model-<幅>x<高さ>.json`)。
+    CSV の `old_model_games` と `old_model_created_at` で、どのモデルが相手だったかを確かめられる。
+  - `just train` と `just train-resume` は、始めるたびに main のモデルを旧モデル (`model/previous-model/`) に置き直す。
+    自動コミットで main のモデルが更新されたあとに再開すると、相手が変わってしまう。
+    学習を始める前に、相手が変わらないかを確かめる。変わるときは、始める前にユーザーに伝えて相談する。
+  - 相手が変わってしまった記録は、グラフの線につなげない (`learn/scripts/plot_winrate.py` は最初の相手との対戦だけを描く)。
+- **モデルが強くなったか弱くなったかは、同じ元の相手と比べて判断する。**
+  `just versus` で比べるときは `--old` で元の相手を指定する。直前のモデルとだけ比べて判断しない。
