@@ -49,7 +49,7 @@ interface Props {
   layout: Layout;
   /** false の間 (ルール画面を開いている間) は止めておき、キー入力も受け付けない */
   active: boolean;
-  /** 人間が時間切れのスコア判定で AI に勝ったとき、紙吹雪を出すか (難易度が高いときだけ出す) */
+  /** 人間がスコア判定 (時間切れ・千日手) で AI に勝ったとき、紙吹雪を出すか (難易度が高いときだけ出す) */
   confettiOnWin?: boolean;
 }
 
@@ -304,7 +304,11 @@ export function GameScreen({ model, mode, timeLimitSeconds, assist = "none", onM
       {touch && status === "over" && <p className="hint">タップでもう一度</p>}
     </div>
   );
-  const celebrate = confettiOnWin && mode === "human_vs_ai" && result?.winner === 0 && result.reason === "time_up";
+  const celebrate =
+    confettiOnWin &&
+    mode === "human_vs_ai" &&
+    result?.winner === 0 &&
+    (result.reason === "time_up" || result.reason === "repetition");
 
   if (layout === "mobile") {
     const watching = mode === "ai_vs_ai";
@@ -406,6 +410,8 @@ function verdictView(env: GameEnv, names: string[], mode: Mode): { title: string
   let reason: string;
   if (result.reason === "time_up") {
     reason = "時間切れ・スコア判定";
+  } else if (result.reason === "repetition") {
+    reason = "同じ動きの繰り返し (千日手)・スコア判定";
   } else if (result.reason === "filled") {
     reason = env.fields.every((f) => f.isFilled(env.rules))
       ? "両者が盤面を埋めた・スコア判定"

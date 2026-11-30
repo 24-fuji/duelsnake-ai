@@ -118,6 +118,8 @@ struct WindowStats {
     aborted: u64,
     /// 時間切れのスコア判定で勝ち負けが決まった試合 (引き分けは数えない)
     time_up_wins: u64,
+    /// 千日手 (同じ局面の繰り返し) で決着した試合 (引き分けも数える)
+    repetitions: u64,
     score_sum: i64,
     length_sum: usize,
     force_reward_sum: f64,
@@ -138,6 +140,7 @@ impl WindowStats {
             draws: 0,
             aborted: 0,
             time_up_wins: 0,
+            repetitions: 0,
             score_sum: 0,
             length_sum: 0,
             force_reward_sum: 0.0,
@@ -156,6 +159,7 @@ impl WindowStats {
         self.deaths += result.is_some_and(|r| r.reason == EndReason::Death) as u64;
         self.draws += result.is_none_or(|r| r.winner.is_none()) as u64;
         self.aborted += result.is_none() as u64;
+        self.repetitions += result.is_some_and(|r| r.reason == EndReason::Repetition) as u64;
         self.time_up_wins += result
             .is_some_and(|r| r.reason == EndReason::TimeUp && r.winner.is_some())
             as u64;
@@ -722,6 +726,7 @@ impl Trainer {
             draw_rate: stats.draws as f64 / games,
             aborted: stats.aborted,
             time_up_win_rate: stats.time_up_wins as f64 / games,
+            repetition_rate: stats.repetitions as f64 / games,
             avg_ticks: stats.ticks_sum as f64 / games,
             games_per_sec: stats.games as f64 / stats.started.elapsed().as_secs_f64(),
             action_rates: stats.action_counts.map(|c| c as f64 / greedy),

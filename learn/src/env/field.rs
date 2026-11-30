@@ -2,8 +2,9 @@ use super::rules::Rules;
 use super::snake::{HeldItem, Position, Snake};
 use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
+use std::hash::{Hash, Hasher};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ItemType {
     NormalApple,
     GoldApple,
@@ -39,6 +40,29 @@ pub struct Field {
 }
 
 impl Field {
+    /// 局面の同一判定 (千日手) に使う値をハッシュに足す。
+    /// これからの進み方を決める値はすべて入れ、直前に取ったアイテム (eaten) のような記録だけの値は入れない。
+    /// アイテム・お邪魔ブロック・出現待ちは並び順によらず同じになるよう、並べ替えてから足す
+    pub fn hash_state<H: Hasher>(&self, h: &mut H) {
+        let s = &self.snake;
+        s.body.hash(h);
+        (s.dir, s.last_moved_dir, s.alive, s.score, s.held_item).hash(h);
+        (s.pending_growth, s.move_cooldown, s.boost_remaining, s.boost_cooldown).hash(h);
+        let mut items: Vec<(Position, ItemType)> = self.items.iter().map(|i| (i.pos, i.kind)).collect();
+        items.sort();
+        items.hash(h);
+        let mut obstacles = self.obstacles.clone();
+        obstacles.sort();
+        obstacles.hash(h);
+        let mut spawns: Vec<(ItemType, u32)> =
+            self.pending_spawns.iter().map(|p| (p.kind, p.ticks)).collect();
+        spawns.sort();
+        spawns.hash(h);
+        let mut jams = self.incoming_jams.clone();
+        jams.sort();
+        jams.hash(h);
+    }
+
     pub fn new(rules: &Rules, rng: &mut StdRng) -> Self {
         let start = Position {
             x: rules.width / 2,

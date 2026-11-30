@@ -1,5 +1,5 @@
 use super::field::{Item, ItemType};
-use super::game::{Action, EndReason, GameEnv};
+use super::game::{Action, EndReason, GameEnv, REPETITION_LIMIT};
 use super::observation::{encode, GRID_CHANNELS, VECTOR_FEATURES};
 use super::rules::Rules;
 use super::snake::{Direction, HeldItem, Position};
@@ -338,6 +338,78 @@ fn without_time_limit_the_game_goes_on() {
     let mut vector = vec![0.0; VECTOR_FEATURES];
     encode(&env, 0, &mut grid, &mut vector);
     assert_eq!(vector[9], 1.0);
+}
+
+/// 2 匹とも 2x2 の四角を回り続ける (1 周 4 手 = 8 ティック)。四角の角ごとに次の向きを入力する
+fn circle_action(env: &GameEnv, player: usize) -> Option<Action> {
+    let head = env.fields[player].snake.head();
+    Some(match (head.x, head.y) {
+        (1, 1) => Action::Right,
+        (2, 1) => Action::Down,
+        (2, 2) => Action::Left,
+        _ => Action::Up,
+    })
+}
+
+#[test]
+fn repeated_position_is_decided_by_score_on_the_third_lap() {
+    let mut env = empty_env_with(untimed_rules());
+    for p in 0..2 {
+        set_body(&mut env, p, &[pos(1, 1), pos(1, 2), pos(2, 2)], Direction::Up);
+    }
+    env.fields[1].snake.score = 2;
+    while !env.is_over() && env.tick < 1_000 {
+        let actions = [circle_action(&env, 0), circle_action(&env, 1)];
+        env.step(actions);
+    }
+    let result = env.result.expect("千日手で終わっていない");
+    assert_eq!(result.reason, EndReason::Repetition);
+    assert_eq!(result.winner, Some(1));
+    // 最初の 1 ティック目の局面が 8 ティックごとに戻り、3 回目 (2 周したあと) で決着する
+    assert_eq!(env.tick, 1 + 8 * (REPETITION_LIMIT as u32 - 1));
+    assert!(env.fields.iter().all(|f| f.snake.alive));
+}
+
+/// 3x2 の長方形 (x 5〜7, y 1〜2) を回り続ける (1 周 6 手 = 12 ティック)
+fn rectangle_action(env: &GameEnv, player: usize) -> Option<Action> {
+    let head = env.fields[player].snake.head();
+    Some(match (head.x, head.y) {
+        (5, 1) | (6, 1) => Action::Right,
+        (7, 1) => Action::Down,
+        (7, 2) | (6, 2) => Action::Left,
+        _ => Action::Up,
+    })
+}
+
+#[test]
+fn loops_of_different_lengths_are_detected_per_field() {
+    let mut env = empty_env_with(untimed_rules());
+    set_body(&mut env, 0, &[pos(1, 1), pos(1, 2), pos(2, 2)], Direction::Up);
+    set_body(&mut env, 1, &[pos(5, 1), pos(5, 2), pos(6, 2)], Direction::Up);
+    while !env.is_over() && env.tick < 1_000 {
+        let actions = [circle_action(&env, 0), rectangle_action(&env, 1)];
+        env.step(actions);
+    }
+    let result = env.result.expect("千日手で終わっていない");
+    assert_eq!(result.reason, EndReason::Repetition);
+    // 長いほうのループ (12 ティック) が 2 周して 3 周目に入ったところで決着する。
+    // 2 つのフィールドを合わせた局面で数えると、周期の最小公倍数 24 ティックの 2 周 (49 ティック目) まで決着しない
+    assert_eq!(env.tick, 1 + 12 * (REPETITION_LIMIT as u32 - 1));
+}
+
+#[test]
+fn repeated_position_with_equal_scores_is_a_draw() {
+    let mut env = empty_env_with(untimed_rules());
+    for p in 0..2 {
+        set_body(&mut env, p, &[pos(1, 1), pos(1, 2), pos(2, 2)], Direction::Up);
+    }
+    while !env.is_over() && env.tick < 1_000 {
+        let actions = [circle_action(&env, 0), circle_action(&env, 1)];
+        env.step(actions);
+    }
+    let result = env.result.expect("千日手で終わっていない");
+    assert_eq!(result.reason, EndReason::Repetition);
+    assert_eq!(result.winner, None);
 }
 
 #[test]

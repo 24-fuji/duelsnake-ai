@@ -29,6 +29,8 @@ pub struct StatsRow {
     pub aborted: u64,
     /// 時間切れのスコア判定で勝ち負けが決まった試合の割合
     pub time_up_win_rate: f64,
+    /// 千日手 (同じ局面の繰り返し) で決着した試合の割合
+    pub repetition_rate: f64,
     pub avg_ticks: f64,
     pub games_per_sec: f64,
     /// ランダムでない行動の内訳 (Action::ALL の順)
@@ -83,7 +85,7 @@ impl TrainLog {
             .map(|(label, rate)| format!("{label} {:.0}%", rate * 100.0))
             .collect();
         self.event(&format!(
-"[{} 試合] ε {:.3} | loss {:.4} | 平均Q {:.3} | スコア {:.2} | 長さ {:.1} | 引力・斥力 {:+.3} | 死亡決着 {:.1}% | 判定勝ち {:.1}% | 引き分け {:.1}%{} | 平均 {:.0} ティック | {:.1} 試合/秒 (この間 {} 試合) | 行動 {}",
+"[{} 試合] ε {:.3} | loss {:.4} | 平均Q {:.3} | スコア {:.2} | 長さ {:.1} | 引力・斥力 {:+.3} | 死亡決着 {:.1}% | 判定勝ち {:.1}% | 千日手 {:.1}% | 引き分け {:.1}%{} | 平均 {:.0} ティック | {:.1} 試合/秒 (この間 {} 試合) | 行動 {}",
             thousands(s.games),
             s.epsilon,
             s.loss,
@@ -93,6 +95,7 @@ impl TrainLog {
             s.avg_force_reward,
             s.death_rate * 100.0,
             s.time_up_win_rate * 100.0,
+            s.repetition_rate * 100.0,
             s.draw_rate * 100.0,
             if s.aborted > 0 {
                 format!(" (うち打ち切り {} 試合)", thousands(s.aborted))

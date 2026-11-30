@@ -3,8 +3,15 @@ use super::rules::Rules;
 use super::snake::{Direction, HeldItem};
 use rand::rngs::StdRng;
 use rand::SeedableRng;
+use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
+use std::hash::Hasher;
 
 pub const NUM_PLAYERS: usize = 2;
+
+/// 両方のフィールドがそれぞれ同じ局面にこの回数だけ戻ったら (どちらもループが 2 周して 3 周目に入ったら)、
+/// 千日手としてスコアで勝敗を決める。2 つのフィールドは別々に動くので、ループの長さが違っても見つけられるよう、フィールドごとに数える
+pub const REPETITION_LIMIT: u8 = 3;
 
 /// AI の行動。並び順がモデル出力 (Q 値) の並びになる
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +57,8 @@ pub enum EndReason {
     Filled,
     Death,
     TimeUp,
+    /// 両方のフィールドがそれぞれ同じ局面に REPETITION_LIMIT 回戻った (千日手)
+    Repetition,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,19 +75,38 @@ pub struct GameEnv {
     pub result: Option<GameResult>,
     rules: Rules,
     rng: StdRng,
+    /// フィールドごとの、これまでに現れた局面 (局面の要約) ごとの回数。千日手の判定に使う
+    seen: [HashMap<u64, u8>; NUM_PLAYERS],
 }
 
 impl GameEnv {
     pub fn new(rules: Rules, seed: u64) -> Self {
         let mut rng = StdRng::seed_from_u64(seed);
         let fields = [Field::new(&rules, &mut rng), Field::new(&rules, &mut rng)];
-        Self {
+        let mut env = Self {
             fields,
             tick: 0,
             result: None,
             rules,
             rng,
+            seen: Default::default(),
+        };
+        env.record_position();
+        env
+    }
+
+    /// フィールドごとに今の局面を数え、両方とも REPETITION_LIMIT 回目以上か (千日手か) を返す。
+    /// 局面にティック数と乱数の状態は入れない (同じ局面なら、そこからの進み方は同じになるため)
+    fn record_position(&mut self) -> bool {
+        let mut repeated = true;
+        for (field, seen) in self.fields.iter().zip(&mut self.seen) {
+            let mut h = DefaultHasher::new();
+            field.hash_state(&mut h);
+            let count = seen.entry(h.finish()).or_insert(0);
+            *count = count.saturating_add(1);
+            repeated &= *count >= REPETITION_LIMIT;
         }
+        repeated
     }
 
     pub fn rules(&self) -> &Rules {
@@ -121,6 +149,12 @@ impl GameEnv {
         }
 
         self.result = self.judge();
+        if self.result.is_none() && self.record_position() {
+            self.result = Some(GameResult {
+                winner: self.leader_by_score(),
+                reason: EndReason::Repetition,
+            });
+        }
     }
 
     fn apply_action(&mut self, player: usize, action: Action) {

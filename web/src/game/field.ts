@@ -36,6 +36,33 @@ export class Field {
   eaten: ItemType | null = null;
 
   /** `heldItems` が false なら、所持アイテム (ブロック消去・お邪魔) を置かずリンゴだけにする */
+  /**
+   * 局面の同一判定 (千日手) に使う文字列 (learn/src/env/field.rs の hash_state と同じ値を使う)。
+   * これからの進み方を決める値はすべて入れ、直前に取ったアイテム (eaten) や演出用の値は入れない。
+   * アイテム・お邪魔ブロック・出現待ちは並び順によらず同じになるよう、並べ替えてからつなぐ
+   */
+  stateKey(): string {
+    const s = this.snake;
+    const at = (p: Position) => `${p.x},${p.y}`;
+    const sorted = (keys: string[]) => [...keys].sort().join(";");
+    return [
+      s.body.map(at).join(";"),
+      s.dir,
+      s.lastMovedDir,
+      s.alive,
+      s.score,
+      s.heldItem ?? "-",
+      s.pendingGrowth,
+      s.moveCooldown,
+      s.boostRemaining,
+      s.boostCooldown,
+      sorted(this.items.map((i) => `${at(i.pos)}:${i.kind}`)),
+      sorted(this.obstacles.map(at)),
+      sorted(this.pendingSpawns.map((p) => `${p.kind}:${p.ticks}`)),
+      sorted(this.incomingJams.map(String)),
+    ].join("|");
+  }
+
   constructor(rules: Rules, pick: Picker, heldItems = true) {
     this.snake = new Snake({ x: Math.floor(rules.width / 2), y: Math.floor(rules.height / 2) }, rules);
     const initial: ItemType[] = [
