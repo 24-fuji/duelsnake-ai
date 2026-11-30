@@ -370,12 +370,36 @@ impl Trainer {
             log.event(message)?;
         }
         if interrupted && commit.on_interrupt {
+            if let Some(eval) = paths.eval.as_ref() {
+                for message in self.update_graph(&paths.recent_model, eval) {
+                    println!("{message}");
+                    log.event(&message)?;
+                }
+            }
             println!("最新モデルをコミットしてプッシュしています...");
             let message = self.commit_recent_model(paths);
             println!("{message}");
             log.event(&message)?;
         }
         Ok(())
+    }
+
+    /// 中断してコミットする前に、勝率のグラフを今のモデルまでの結果で描き直す。
+    /// 保存したモデルがまだ旧モデルと対戦していなければ対戦させて CSV に足し、対戦済みなら CSV から描き直すだけにする
+    fn update_graph(&self, recent: &Path, eval: &EvalTarget) -> Vec<String> {
+        if !eval.progress.has_games(self.info.games) {
+            println!(
+                "旧モデルと対戦して勝率のグラフを描き直しています... (もう一度 Ctrl+C でコミットせずに終了)"
+            );
+            return self.evaluate(recent, eval);
+        }
+        match eval.progress.plot() {
+            Ok(()) => vec![format!(
+                "勝率のグラフを CSV から描き直しました: {}",
+                eval.progress.png.display()
+            )],
+            Err(e) => vec![format!("警告: {e}")],
+        }
     }
 
     /// 最新モデルと勝率のグラフ (あれば) を git にコミットしてプッシュし、結果を知らせる文を返す。失敗しても学習は止めない
@@ -445,6 +469,7 @@ impl Trainer {
             avg_ticks: tally.ticks_sum as f64 / n,
             old_model_games: old.training.games,
             old_model_created_at: old.created_at.clone(),
+            no_limit: self.rules.time_limit_ticks.is_none(),
         };
         let mut messages = vec![format!(
             "旧モデルと {} 試合対戦しました ({} 試合時点, {}): 新モデルの勝率 {:.1}% ± {:.1}% / 衝突した試合 新 {:.1}% 旧 {:.1}%",

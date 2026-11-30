@@ -73,7 +73,8 @@ struct Cli {
     /// 最新モデルを "model update" で git にコミットしてプッシュする
     #[arg(long)]
     auto_commit: bool,
-    /// Ctrl+C で中断したとき、保存した最新モデルを "model update" で git にコミットしてプッシュする
+    /// Ctrl+C で中断したとき、保存した最新モデルを "model update" で git にコミットしてプッシュする。
+    /// その前に、保存したモデルを旧モデルと対戦させて勝率の CSV に足し、CSV からグラフを描き直して一緒にコミットする
     #[arg(long)]
     commit_on_interrupt: bool,
     /// 制限時間なしで学習する (config.yaml の game.grid.time_limit_seconds の代わりに使う)。
@@ -331,7 +332,7 @@ fn train(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     }
     if cli.commit_on_interrupt {
         lines
-            .push("  中断時     : Ctrl+C で中断したら最新モデルをコミットしてプッシュ".to_string());
+            .push("  中断時     : Ctrl+C で中断したら旧モデルと対戦してグラフを描き直し、最新モデルと一緒にコミットしてプッシュ".to_string());
     }
     if resumed.games > 0 {
         lines.push(format!(

@@ -9,7 +9,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// 列の並び。グラフを描くスクリプト (learn/scripts/plot_winrate.py) もこの名前で読む
-const HEADER: &str = "time,games,decisions,updates,epsilon,eval_games,new_wins,old_wins,draws,win_rate,win_rate_ci95,new_avg_score,old_avg_score,new_death_rate,old_death_rate,avg_ticks,old_model_games,old_model_created_at";
+const HEADER: &str = "time,games,decisions,updates,epsilon,eval_games,new_wins,old_wins,draws,win_rate,win_rate_ci95,new_avg_score,old_avg_score,new_death_rate,old_death_rate,avg_ticks,old_model_games,old_model_created_at,no_limit";
+
+/// 制限時間なしで学習・評価したかの列。この列が無い古い CSV に足すときの見出し
+const NO_LIMIT_COLUMN: &str = "no_limit";
 
 /// グラフを描くスクリプト
 const PLOT_SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/plot_winrate.py");
@@ -35,12 +38,14 @@ pub struct EvalRow {
     pub avg_ticks: f64,
     pub old_model_games: u64,
     pub old_model_created_at: String,
+    /// 制限時間なし (--no-limit) で学習・評価したか
+    pub no_limit: bool,
 }
 
 impl EvalRow {
     fn to_csv(&self) -> String {
         format!(
-            "{},{},{},{},{:.4},{},{},{},{},{:.4},{:.4},{:.3},{:.3},{:.4},{:.4},{:.1},{},{}",
+            "{},{},{},{},{:.4},{},{},{},{},{:.4},{:.4},{:.3},{:.3},{:.4},{:.4},{:.1},{},{},{}",
             self.time,
             self.games,
             self.decisions,
@@ -59,7 +64,8 @@ impl EvalRow {
             self.avg_ticks,
             self.old_model_games,
             // 日時に , は入らないが、念のため CSV が崩れないようにする
-            self.old_model_created_at.replace(',', " ")
+            self.old_model_created_at.replace(',', " "),
+            u8::from(self.no_limit)
         )
     }
 }
@@ -82,7 +88,8 @@ impl ProgressFiles {
 
     /// 学習を始める前に CSV を整える。返す文は、何かしたときのお知らせ。
     /// `resumed_games` が None (新しく学習する) なら前の CSV を archive/ に移し、
-    /// Some(n) (n 試合目から再開する) なら n 試合より後の行を捨てる
+    /// Some(n) (n 試合目から再開する) なら n 試合より後の行を捨てる。
+    /// no_limit の列が無い古い CSV なら列を足す (前の行は制限時間ありとして 0 を入れる)
     pub fn prepare(
         &self,
         resumed_games: Option<u64>,
@@ -109,27 +116,43 @@ impl ProgressFiles {
         let content = fs::read_to_string(&self.csv)?;
         let mut lines = content.lines();
         let header = lines.next().unwrap_or(HEADER);
+        let add_column = !header.split(',').any(|c| c.trim() == NO_LIMIT_COLUMN);
         let rows: Vec<&str> = lines.filter(|l| !l.trim().is_empty()).collect();
         let kept: Vec<&str> = rows
             .iter()
             .copied()
             .filter(|row| row_games(row).is_some_and(|g| g <= resumed))
             .collect();
-        if kept.len() == rows.len() {
+        if kept.len() == rows.len() && !add_column {
             return Ok(None);
         }
-        write_atomic(
-            &self.csv,
-            &std::iter::once(header)
+        let content = if add_column {
+            std::iter::once(format!("{header},{NO_LIMIT_COLUMN}"))
+                .chain(kept.iter().map(|row| format!("{row},0")))
+                .map(|l| format!("{l}\n"))
+                .collect::<String>()
+        } else {
+            std::iter::once(header)
                 .chain(kept.iter().copied())
                 .map(|l| format!("{l}\n"))
-                .collect::<String>(),
-        )?;
-        Ok(Some(format!(
-            "再開元より後の勝率の記録 {} 行を {} から消しました",
-            rows.len() - kept.len(),
-            self.csv.display()
-        )))
+                .collect::<String>()
+        };
+        write_atomic(&self.csv, &content)?;
+        let mut notices = Vec::new();
+        if kept.len() < rows.len() {
+            notices.push(format!(
+                "再開元より後の勝率の記録 {} 行を {} から消しました",
+                rows.len() - kept.len(),
+                self.csv.display()
+            ));
+        }
+        if add_column {
+            notices.push(format!(
+                "{} に {NO_LIMIT_COLUMN} の列を足しました (前の行は制限時間ありとして 0)",
+                self.csv.display()
+            ));
+        }
+        Ok(Some(notices.join(" / ")))
     }
 
     /// CSV に 1 行足す。無ければ見出しから作る
@@ -146,6 +169,16 @@ impl ProgressFiles {
             writeln!(file, "{HEADER}")?;
         }
         writeln!(file, "{}", row.to_csv())
+    }
+
+    /// `games` 試合時点の評価の行が CSV にあるか
+    pub fn has_games(&self, games: u64) -> bool {
+        fs::read_to_string(&self.csv).is_ok_and(|content| {
+            content
+                .lines()
+                .skip(1)
+                .any(|row| row_games(row) == Some(games))
+        })
     }
 
     /// CSV から PNG のグラフを描き直す (python3 と matplotlib を使う)
@@ -222,6 +255,7 @@ mod tests {
             avg_ticks: 190.0,
             old_model_games: 2_396_304,
             old_model_created_at: "2026-10-09T06:03:50+09:00".to_string(),
+            no_limit: false,
         }
     }
 
@@ -243,6 +277,8 @@ mod tests {
         let content = fs::read_to_string(&files.csv).unwrap();
         assert_eq!(content.lines().next(), Some(HEADER));
         assert_eq!(games_in(&files.csv), vec![10_000, 20_000]);
+        assert!(files.has_games(20_000));
+        assert!(!files.has_games(15_000));
         // 列の数が見出しとそろっている
         let columns = HEADER.split(',').count();
         assert!(content.lines().all(|l| l.split(',').count() == columns));
@@ -259,6 +295,35 @@ mod tests {
         assert_eq!(files.prepare(Some(30_000), "t").unwrap(), None);
         assert!(files.prepare(Some(20_500), "t").unwrap().is_some());
         assert_eq!(games_in(&files.csv), vec![10_000, 20_000]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn resuming_adds_the_no_limit_column_to_an_old_record() {
+        let dir = dir("column");
+        let files = ProgressFiles::new(&dir, "8x8");
+        let old_header = HEADER.trim_end_matches(",no_limit");
+        let old_row = |games: u64| {
+            let line = row(games).to_csv();
+            line[..line.rfind(',').unwrap()].to_string()
+        };
+        fs::write(
+            &files.csv,
+            format!("{old_header}\n{}\n{}\n", old_row(10_000), old_row(20_000)),
+        )
+        .unwrap();
+        assert!(files.prepare(Some(10_000), "t").unwrap().is_some());
+        let mut unlimited = row(30_000);
+        unlimited.no_limit = true;
+        files.append(&unlimited).unwrap();
+        let content = fs::read_to_string(&files.csv).unwrap();
+        let lines: Vec<&str> = content.lines().collect();
+        assert_eq!(lines[0], HEADER);
+        assert!(lines[1].ends_with(",0"), "{}", lines[1]);
+        assert!(lines[2].ends_with(",1"), "{}", lines[2]);
+        assert_eq!(games_in(&files.csv), vec![10_000, 30_000]);
+        // 列を足したあとは、もう一度再開しても何もしない
+        assert_eq!(files.prepare(Some(30_000), "t").unwrap(), None);
         fs::remove_dir_all(dir).unwrap();
     }
 
