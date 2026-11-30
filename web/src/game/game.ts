@@ -38,8 +38,10 @@ export class GameEnv {
     return this.result !== null;
   }
 
-  get remainingTicks(): number {
-    return Math.max(0, this.rules.timeLimitTicks - this.tick);
+  /** 残りのティック数。制限時間なしなら null */
+  get remainingTicks(): number | null {
+    const limit = this.rules.timeLimitTicks;
+    return limit === null ? null : Math.max(0, limit - this.tick);
   }
 
   /** このプレイヤーが次のティックの前に行動を決める必要があるか */
@@ -104,7 +106,8 @@ export class GameEnv {
     if (a && !b) return { winner: 0, reason: "death" };
     if (!a && b) return { winner: 1, reason: "death" };
     if (!a && !b) return { winner: this.leaderByScore(), reason: "death" };
-    if (this.tick >= this.rules.timeLimitTicks) return { winner: this.leaderByScore(), reason: "time_up" };
+    const limit = this.rules.timeLimitTicks;
+    if (limit !== null && this.tick >= limit) return { winner: this.leaderByScore(), reason: "time_up" };
     return null;
   }
 

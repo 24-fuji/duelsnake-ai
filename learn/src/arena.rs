@@ -5,7 +5,7 @@
 
 use crate::config::{ConvLayerConfig, GameConfig, ModelConfig};
 use crate::env::game::{Action, EndReason, GameEnv, GameResult, NUM_PLAYERS};
-use crate::env::observation::{self, GRID_CHANNELS, VECTOR_FEATURES};
+use crate::env::observation::{self, GRID_CHANNELS, TIME_REMAINING, VECTOR_FEATURES};
 use crate::env::rules::Rules;
 use crate::export::{self, ModelFile, TrainingInfo};
 use crate::model::{NetworkSpec, QNetwork};
@@ -24,6 +24,11 @@ pub const OLD: usize = 0;
 pub const NEW: usize = 1;
 const LABELS: [&str; CONTENDERS] = ["旧モデル", "新モデル"];
 
+/// このティック数になっても決着がつかない試合は打ち切る (引き分けに数える)。
+/// 制限時間なしで、どちらも衝突せずに回り続けて終わらない試合で、学習や対戦が止まらないようにするための安全策で、
+/// ゲームのルールではない。ふつうの試合は数百ティックで終わる。学習中の試合 (trainer.rs) にも使う
+pub const ABORT_TICKS: u32 = 18_000;
+
 /// 対戦させる1モデル
 pub struct Contender {
     pub path: PathBuf,
@@ -33,6 +38,8 @@ pub struct Contender {
     pub game: GameConfig,
     /// 推論時の安全装置 (`safety`) を通して行動を選ぶか
     pub safety: bool,
+    /// 制限時間なしで学習したモデルか。そうなら、残り時間の入力をいつも 1 にする (学習中と同じ)
+    untimed: bool,
     spec: NetworkSpec,
     net: QNetwork,
     _vs: nn::VarStore,
@@ -88,6 +95,7 @@ impl Contender {
             path: path.to_path_buf(),
             training: model.training,
             created_at: model.created_at,
+            untimed: model.game.grid.time_limit_seconds.is_none(),
             game: model.game,
             safety: false,
             spec,
@@ -157,6 +165,8 @@ pub struct Tally {
     pub games: u64,
     pub wins: [u64; CONTENDERS],
     pub draws: u64,
+    /// 引き分けのうち、ABORT_TICKS で打ち切った試合
+    pub aborted: u64,
     /// 勝ったときの決着の仕方 [盤面を埋めた, 相手が衝突した, 時間切れ]
     pub win_reasons: [[u64; 3]; CONTENDERS],
     pub deaths: [u64; CONTENDERS],
@@ -196,16 +206,24 @@ fn reason_index(reason: EndReason) -> usize {
 }
 
 impl Tally {
-    fn record(&mut self, game: &Match, result: GameResult, analyze_deaths: bool) {
+    /// 終わった試合を数える。`result` が None なら、決着がつかずに打ち切った試合 (引き分けに数える)
+    fn record(&mut self, game: &Match, result: Option<GameResult>, analyze_deaths: bool) {
         self.games += 1;
         self.ticks_sum += game.env.tick as u64;
-        match result.winner {
-            Some(p) => {
+        match result {
+            Some(GameResult {
+                winner: Some(p),
+                reason,
+            }) => {
                 let c = game.seats[p];
                 self.wins[c] += 1;
-                self.win_reasons[c][reason_index(result.reason)] += 1;
+                self.win_reasons[c][reason_index(reason)] += 1;
             }
-            None => self.draws += 1,
+            Some(GameResult { winner: None, .. }) => self.draws += 1,
+            None => {
+                self.draws += 1;
+                self.aborted += 1;
+            }
         }
         let rules = game.env.rules();
         for (p, (field, &c)) in game.env.fields.iter().zip(&game.seats).enumerate() {
@@ -326,6 +344,9 @@ pub fn play(
                     matches[m].history[p].push(snapshot);
                 }
                 observation::encode(&matches[m].env, p, &mut full_grid, &mut full_vector);
+                if contender.untimed {
+                    full_vector[TIME_REMAINING] = 1.0;
+                }
                 grids.extend_from_slice(&full_grid[..cg]);
                 vectors.extend_from_slice(&full_vector[..cv]);
             }
@@ -350,10 +371,12 @@ pub fn play(
         // 終わった試合を集計し、次の試合に差し替える。もう組む試合が無ければ取り除く
         let mut m = 0;
         while m < matches.len() {
-            let Some(result) = matches[m].env.result else {
+            let env = &matches[m].env;
+            if env.result.is_none() && env.tick < ABORT_TICKS {
                 m += 1;
                 continue;
-            };
+            }
+            let result = env.result;
             tally.record(&matches[m], result, analyze_deaths);
             match schedule.next() {
                 Some(game) => {
@@ -414,6 +437,14 @@ pub fn report(contenders: &[Contender; CONTENDERS], tally: &Tally) -> Vec<String
         thousands(tally.draws),
         pct(tally.draws)
     ));
+    if tally.aborted > 0 {
+        lines.push(format!(
+            "    うち打ち切り: {:>6} ({}) {} ティックまで決着がつかなかった試合",
+            thousands(tally.aborted),
+            pct(tally.aborted),
+            thousands(ABORT_TICKS as u64)
+        ));
+    }
     let (rate, margin) = tally.new_win_rate();
     lines.push(format!(
         "新モデルの勝率 (引き分けは 0.5 勝): {:.1}% ± {:.1}% (95% 信頼区間)",
@@ -551,6 +582,22 @@ mod tests {
     fn config() -> Config {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("config.yaml");
         Config::load(&path).unwrap()
+    }
+
+    #[test]
+    fn aborted_games_count_as_draws() {
+        let rules = Rules::from_config(&config().game);
+        let game = Match {
+            env: GameEnv::new(rules, 1),
+            seats: [OLD, NEW],
+            history: Default::default(),
+        };
+        let mut tally = Tally::default();
+        tally.record(&game, None, false);
+        assert_eq!((tally.games, tally.draws, tally.aborted), (1, 1, 1));
+        assert_eq!(tally.wins, [0, 0]);
+        assert_eq!(tally.deaths, [0, 0]);
+        assert_eq!(tally.new_win_rate().0, 0.5);
     }
 
     /// 乱数の重みのモデルを書き出し、Contender として読み直す

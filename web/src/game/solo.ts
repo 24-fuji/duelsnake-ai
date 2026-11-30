@@ -1,15 +1,12 @@
 import { Field, randomPicker, type ItemType, type Picker } from "./field";
 import type { Action } from "./game";
 import type { Rules } from "./rules";
+import { DEFAULT_TIME_LIMIT } from "./timeLimit";
 
 /** 一人モードで毒リンゴを何倍に増やすか */
 export const SOLO_POISON_MULTIPLIER = 3;
 /** 一人モードで毒リンゴを取ったときの長さの増減 */
 export const SOLO_POISON_GROW = -4;
-/** 一人モードで選べる制限時間 (秒)。0 は制限なしで、そこから 30 秒刻みで 5 分まで */
-export const SOLO_TIME_LIMITS: readonly number[] = Array.from({ length: 11 }, (_, i) => i * 30);
-/** 一人モードの制限時間の既定値 (秒)。対戦と同じにする */
-export const SOLO_DEFAULT_TIME_LIMIT = 30;
 
 /** 一人モードのルール。対戦のルールから、毒リンゴの数を 3 倍にし、取ると長さ -4 にする */
 export function soloRules(rules: Rules): Rules {
@@ -29,7 +26,7 @@ export type SoloEndReason = "filled" | "death" | "time_up";
  */
 export class SoloEnv {
   readonly rules: Rules;
-  /** 制限時間のティック数。null は制限なし。rules.timeLimitTicks (対戦の制限時間) は使わない */
+  /** 制限時間のティック数。null は制限なし。rules.timeLimitTicks (モデルの制限時間) は使わない */
   readonly timeLimitTicks: number | null;
   field: Field;
   tick = 0;
@@ -49,7 +46,7 @@ export class SoloEnv {
    * `rules` は対戦のルール。一人モードのルール (soloRules) に直して使う。
    * `timeLimitSeconds` は制限時間 (秒) で、0 なら制限なし
    */
-  constructor(rules: Rules, timeLimitSeconds = SOLO_DEFAULT_TIME_LIMIT, pick: Picker = randomPicker) {
+  constructor(rules: Rules, timeLimitSeconds = DEFAULT_TIME_LIMIT, pick: Picker = randomPicker) {
     this.rules = soloRules(rules);
     this.timeLimitTicks = timeLimitSeconds > 0 ? Math.max(1, Math.round(timeLimitSeconds / rules.tickSeconds)) : null;
     this.pick = pick;

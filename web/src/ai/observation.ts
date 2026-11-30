@@ -72,6 +72,15 @@ const ITEM_CHANNEL: Record<ItemType, number> = {
   block_jam: 6,
 };
 
+/** 状態ベクトルの time_remaining の番号 */
+export const TIME_REMAINING = 9;
+
+/** 残り時間の割合。制限時間なしなら、いつも時間がたっぷりあるものとして 1 */
+function timeRemaining(env: GameEnv): number {
+  const [remaining, limit] = [env.remainingTicks, env.rules.timeLimitTicks];
+  return remaining === null || limit === null ? 1 : remaining / limit;
+}
+
 /** `encodeObservation` が書く観測全体の長さ (盤面, 状態ベクトル) */
 export function fullObservationLengths(rules: Rules): { grid: number; vector: number } {
   return { grid: GRID_CHANNEL_NAMES.length * rules.width * rules.height, vector: VECTOR_FEATURE_NAMES.length };
@@ -156,7 +165,7 @@ export function encodeObservation(
   vector[6] = flag(snake.heldItem === "block_jam");
   vector[7] = snake.boostRemaining / rules.boostDurationTicks;
   vector[8] = flag(snake.boostReady);
-  vector[9] = env.remainingTicks / rules.timeLimitTicks;
+  vector[TIME_REMAINING] = timeRemaining(env);
   vector[10] = Math.min(Math.max((snake.score - opp.score) / spec.score_diff_scale, -1), 1);
   vector[11] = flag(opp.heldItem === "block_jam");
   vector[12] = Math.min(field.incomingJams.length / spec.incoming_jams_scale, 1);

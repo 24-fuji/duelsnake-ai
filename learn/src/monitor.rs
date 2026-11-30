@@ -25,6 +25,8 @@ pub struct StatsRow {
     pub avg_force_reward: f64,
     pub death_rate: f64,
     pub draw_rate: f64,
+    /// この間に、決着がつかずに打ち切った試合の数 (引き分けに含む)
+    pub aborted: u64,
     pub avg_ticks: f64,
     pub games_per_sec: f64,
     /// ランダムでない行動の内訳 (Action::ALL の順)
@@ -79,7 +81,7 @@ impl TrainLog {
             .map(|(label, rate)| format!("{label} {:.0}%", rate * 100.0))
             .collect();
         self.event(&format!(
-            "[{} 試合] ε {:.3} | loss {:.4} | 平均Q {:.3} | スコア {:.2} | 長さ {:.1} | 引力・斥力 {:+.3} | 死亡決着 {:.1}% | 引き分け {:.1}% | 平均 {:.0} ティック | {:.1} 試合/秒 (この間 {} 試合) | 行動 {}",
+"[{} 試合] ε {:.3} | loss {:.4} | 平均Q {:.3} | スコア {:.2} | 長さ {:.1} | 引力・斥力 {:+.3} | 死亡決着 {:.1}% | 引き分け {:.1}%{} | 平均 {:.0} ティック | {:.1} 試合/秒 (この間 {} 試合) | 行動 {}",
             thousands(s.games),
             s.epsilon,
             s.loss,
@@ -89,6 +91,11 @@ impl TrainLog {
             s.avg_force_reward,
             s.death_rate * 100.0,
             s.draw_rate * 100.0,
+            if s.aborted > 0 {
+                format!(" (うち打ち切り {} 試合)", thousands(s.aborted))
+            } else {
+                String::new()
+            },
             s.avg_ticks,
             s.games_per_sec,
             thousands(s.window_games),

@@ -13,7 +13,8 @@ pub struct AppleEffect {
 pub struct Rules {
     pub width: i32,
     pub height: i32,
-    pub time_limit_ticks: u32,
+    /// 制限時間のティック数。None なら制限時間なし
+    pub time_limit_ticks: Option<u32>,
     pub initial_length: usize,
     pub normal_interval_ticks: u32,
     pub boost_interval_ticks: u32,
@@ -40,7 +41,7 @@ impl Rules {
         Self {
             width: cfg.grid.width,
             height: cfg.grid.height,
-            time_limit_ticks: ticks(cfg.grid.time_limit_seconds).max(1),
+            time_limit_ticks: cfg.grid.time_limit_seconds.map(|sec| ticks(sec).max(1)),
             initial_length: cfg.snake.initial_length,
             normal_interval_ticks: ticks(cfg.snake.normal_speed_interval_sec).max(1),
             boost_interval_ticks: ticks(cfg.snake.boost_speed_interval_sec).max(1),

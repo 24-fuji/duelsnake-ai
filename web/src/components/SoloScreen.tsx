@@ -37,13 +37,6 @@ function formatSeconds(seconds: number): string {
   return minutes > 0 ? `${minutes} 分 ${rest.toFixed(1)} 秒` : `${rest.toFixed(1)} 秒`;
 }
 
-/** 制限時間の選択肢の表示。0 は「なし」、それ以外は「1 分 30 秒」のように表す */
-export function formatTimeLimit(seconds: number): string {
-  if (seconds === 0) return "なし";
-  const [minutes, rest] = [Math.floor(seconds / 60), seconds % 60];
-  return [minutes > 0 ? `${minutes} 分` : "", rest > 0 ? `${rest} 秒` : ""].filter(Boolean).join(" ");
-}
-
 interface Props {
   /** 対戦のルール (モデル JSON の game)。一人モードのルールに直して使う */
   game: GameRules;

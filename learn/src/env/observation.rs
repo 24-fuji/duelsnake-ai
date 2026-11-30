@@ -116,6 +116,17 @@ fn flag(b: bool) -> f32 {
     }
 }
 
+/// 状態ベクトルの `time_remaining` の番号
+pub const TIME_REMAINING: usize = 9;
+
+/// 残り時間の割合。制限時間なしなら、いつも時間がたっぷりあるものとして 1
+fn time_remaining(env: &GameEnv) -> f32 {
+    match (env.remaining_ticks(), env.rules().time_limit_ticks) {
+        (Some(remaining), Some(limit)) => remaining as f32 / limit as f32,
+        _ => 1.0,
+    }
+}
+
 /// `player` から見た観測を書き込む。`grid` は GRID_CHANNELS * 高さ * 幅、`vector` は VECTOR_FEATURES の長さ
 pub fn encode(env: &GameEnv, player: usize, grid: &mut [f32], vector: &mut [f32]) {
     let rules = env.rules();
@@ -141,7 +152,7 @@ pub fn encode(env: &GameEnv, player: usize, grid: &mut [f32], vector: &mut [f32]
     vector[6] = flag(snake.held_item == Some(HeldItem::BlockJam));
     vector[7] = snake.boost_remaining as f32 / rules.boost_duration_ticks as f32;
     vector[8] = flag(snake.boost_ready());
-    vector[9] = env.remaining_ticks() as f32 / rules.time_limit_ticks as f32;
+    vector[TIME_REMAINING] = time_remaining(env);
     vector[10] = ((snake.score - opp.score) as f32 / SCORE_DIFF_SCALE).clamp(-1.0, 1.0);
     vector[11] = flag(opp.held_item == Some(HeldItem::BlockJam));
     vector[12] = (field.incoming_jams.len() as f32 / INCOMING_JAMS_SCALE).min(1.0);

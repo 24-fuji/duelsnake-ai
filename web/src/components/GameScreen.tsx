@@ -4,7 +4,7 @@ import { collisionAhead, type AssistLevel } from "../ai/assist";
 import type { SnakeModel } from "../ai/model";
 import { CHEAT_WIN_SCORES, useCheatCodes } from "../cheats";
 import { GameEnv, type Action } from "../game/game";
-import { rulesFromConfig } from "../game/rules";
+import { rulesFromConfig, withTimeLimit } from "../game/rules";
 import { Board } from "./Board";
 import { Confetti } from "./Confetti";
 import { PLAYER_PALETTES } from "./draw";
@@ -34,6 +34,8 @@ const AUTO_RESTART_DELAY_MS = 1500;
 interface Props {
   model: SnakeModel;
   mode: Mode;
+  /** 制限時間 (秒)。0 なら制限なし。モデルを学習したときの制限時間は使わない */
+  timeLimitSeconds: number;
   /** 人間が衝突を選んだとき AI の判断に差し替える範囲 */
   assist?: AssistLevel;
   /** チートコードでモードを切り替える (App が持つモードを変える) */
@@ -51,8 +53,11 @@ interface Props {
   confettiOnWin?: boolean;
 }
 
-export function GameScreen({ model, mode, assist = "none", onModeChange, speed, autoRestart, autoStart = false, layout, active, confettiOnWin = false }: Props) {
-  const rules = useMemo(() => rulesFromConfig(model.info.game), [model]);
+export function GameScreen({ model, mode, timeLimitSeconds, assist = "none", onModeChange, speed, autoRestart, autoStart = false, layout, active, confettiOnWin = false }: Props) {
+  const rules = useMemo(
+    () => withTimeLimit(rulesFromConfig(model.info.game), timeLimitSeconds),
+    [model, timeLimitSeconds],
+  );
   const ais = useMemo(
     () =>
       mode === "human_vs_ai"
@@ -223,7 +228,8 @@ export function GameScreen({ model, mode, assist = "none", onModeChange, speed, 
       );
     }
     env.fields.forEach((field, p) => (field.snake.score = CHEAT_WIN_SCORES[p]));
-    env.tick = rules.timeLimitTicks;
+    // 制限時間なしのときは、時計はそのままにする
+    if (rules.timeLimitTicks !== null) env.tick = rules.timeLimitTicks;
     env.result = { winner: 0, reason: "time_up" };
     // 勝敗の記録 (tally) には数えない
     setCheated(true);
@@ -240,7 +246,11 @@ export function GameScreen({ model, mode, assist = "none", onModeChange, speed, 
   );
 
   const env = envRef.current;
-  const remaining = (env.remainingTicks * rules.tickSeconds).toFixed(1);
+  const remainingTicks = env.remainingTicks;
+  const timer =
+    remainingTicks === null
+      ? `経過 ${(env.tick * rules.tickSeconds).toFixed(1)} 秒 (制限なし)`
+      : `残り ${(remainingTicks * rules.tickSeconds).toFixed(1)} 秒`;
   const tallyText = `${names[0]} ${tally.wins[0]} 勝 / ${names[1]} ${tally.wins[1]} 勝 / 引き分け ${tally.draws}`;
   const board = (player: number) => (
     <Board
@@ -306,7 +316,7 @@ export function GameScreen({ model, mode, assist = "none", onModeChange, speed, 
         <div className="mobile-top">
           <div className="mobile-status">
             {scoreBar}
-            <span className="timer">残り {remaining} 秒</span>
+            <span className="timer">{timer}</span>
             <span>
               スコア {names[0]} {env.fields[0].snake.score} : {env.fields[1].snake.score} {names[1]}
             </span>
@@ -340,7 +350,7 @@ export function GameScreen({ model, mode, assist = "none", onModeChange, speed, 
       {celebrate && <Confetti />}
       {scoreBar}
       <div className="topbar">
-        <span className="timer">残り {remaining} 秒</span>
+        <span className="timer">{timer}</span>
         <span className="tally">{tallyText}</span>
         {status === "running" ? (
           <button onClick={() => setStatus("paused")}>一時停止 (P)</button>

@@ -1,7 +1,7 @@
 import type { Action, GameEnv } from "../game/game";
 import { rulesFromConfig } from "../game/rules";
 import type { SnakeModel } from "./model";
-import { checkObservationSpec, encodeObservation, fullObservationLengths } from "./observation";
+import { checkObservationSpec, encodeObservation, fullObservationLengths, TIME_REMAINING } from "./observation";
 import { argmax, chooseSafely } from "./safety";
 
 export interface Decision {
@@ -27,6 +27,11 @@ export class AiPlayer {
   private readonly randomActionRate: number;
   /** 推論時の安全装置 (safety.ts) を通して行動を選ぶか */
   private readonly safety: boolean;
+  /**
+   * 制限時間なしで学習したモデルか。そうなら、対戦に制限時間があっても残り時間の入力はいつも 1 にする。
+   * 学習中に見たことのない値を入れて、動きが崩れないようにするため
+   */
+  private readonly untimed: boolean;
   /** 観測全体を書く配列 */
   private readonly grid: Float32Array;
   private readonly vector: Float32Array;
@@ -38,6 +43,7 @@ export class AiPlayer {
     this.model = model;
     this.randomActionRate = randomActionRate;
     this.safety = safety;
+    this.untimed = model.info.game.grid.time_limit_seconds === null;
     const full = fullObservationLengths(rulesFromConfig(model.info.game));
     this.grid = new Float32Array(full.grid);
     this.vector = new Float32Array(full.vector);
@@ -48,6 +54,7 @@ export class AiPlayer {
   /** 行動を決める。env.needsDecision(player) が true のティックで呼ぶ */
   decide(env: GameEnv, player: number): Decision {
     encodeObservation(env, player, this.model.info.observation, this.grid, this.vector);
+    if (this.untimed) this.vector[TIME_REMAINING] = 1;
     const qValues = this.model.predict(this.gridInput, this.vectorInput);
     const actions = this.model.info.actions;
 

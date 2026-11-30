@@ -42,7 +42,8 @@ pub struct GridConfig {
     pub width: i32,
     pub height: i32,
     pub tick_seconds: f32,
-    pub time_limit_seconds: f32,
+    /// 制限時間 (秒)。None (config.yaml では null) なら制限時間なしで、衝突か盤面を埋めるまで続ける
+    pub time_limit_seconds: Option<f32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

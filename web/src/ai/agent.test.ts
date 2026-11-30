@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GameEnv, type Action } from "../game/game";
-import { rulesFromConfig } from "../game/rules";
+import { rulesFromConfig, withTimeLimit } from "../game/rules";
 import { AiPlayer, assertModelCompatible } from "./agent";
 import { BUNDLED_MODELS, bundledModels, sizeFromFileName } from "./catalog";
 import { SnakeModel, type ModelFile } from "./model";
@@ -50,7 +50,8 @@ describe.each(Object.entries(files))("学習済みモデル %s", (path, file) =>
   });
 
   it("AI 同士で最後まで対戦できる", () => {
-    const env = new GameEnv(rulesFromConfig(model.info.game));
+    // モデルが制限時間なしで学習していても、テストが長引かないよう 30 秒で区切る
+    const env = new GameEnv(withTimeLimit(rulesFromConfig(model.info.game), 30));
     const ais = [new AiPlayer(model, 0), new AiPlayer(model, 0)];
     while (!env.isOver) {
       const inputs: [Action[], Action[]] = [[], []];
@@ -64,7 +65,7 @@ describe.each(Object.entries(files))("学習済みモデル %s", (path, file) =>
       env.step(inputs);
     }
     expect(env.result).not.toBeNull();
-    expect(env.tick).toBeLessThanOrEqual(env.rules.timeLimitTicks);
+    expect(env.tick).toBeLessThanOrEqual(300);
     // 1試合で数百回推論するので、遅い CI マシンでも既定の 5 秒で切れないようにする
   }, 30_000);
 });
