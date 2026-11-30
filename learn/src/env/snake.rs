@@ -2,7 +2,7 @@ use super::rules::Rules;
 use std::collections::VecDeque;
 
 /// 盤面上の座標。左上が (0, 0) で、x は右、y は下に向かって増える
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Position {
     pub x: i32,
     pub y: i32,
@@ -22,7 +22,7 @@ impl Position {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Direction {
     Up,
     Down,
@@ -55,7 +55,7 @@ impl Direction {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HeldItem {
     BlockClear,
     BlockJam,

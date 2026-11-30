@@ -167,8 +167,8 @@ pub struct Tally {
     pub draws: u64,
     /// 引き分けのうち、ABORT_TICKS で打ち切った試合
     pub aborted: u64,
-    /// 勝ったときの決着の仕方 [盤面を埋めた, 相手が衝突した, 時間切れ]
-    pub win_reasons: [[u64; 3]; CONTENDERS],
+    /// 勝ったときの決着の仕方 [盤面を埋めた, 相手が衝突した, 時間切れ, 千日手]
+    pub win_reasons: [[u64; 4]; CONTENDERS],
     pub deaths: [u64; CONTENDERS],
     /// 衝突したもの [壁, 自分の体, お邪魔ブロック]
     pub death_causes: [[u64; 3]; CONTENDERS],
@@ -202,6 +202,7 @@ fn reason_index(reason: EndReason) -> usize {
         EndReason::Filled => 0,
         EndReason::Death => 1,
         EndReason::TimeUp => 2,
+        EndReason::Repetition => 3,
     }
 }
 
@@ -421,15 +422,16 @@ pub fn report(contenders: &[Contender; CONTENDERS], tally: &Tally) -> Vec<String
         thousands(tally.games)
     ));
     for c in [NEW, OLD] {
-        let [filled, death, time_up] = tally.win_reasons[c];
+        let [filled, death, time_up, repetition] = tally.win_reasons[c];
         lines.push(format!(
-            "  {}の勝ち: {:>6} ({}) 内訳: 盤面を埋めた {} / 相手が衝突 {} / 時間切れでスコア勝ち {}",
+            "  {}の勝ち: {:>6} ({}) 内訳: 盤面を埋めた {} / 相手が衝突 {} / 時間切れでスコア勝ち {} / 千日手でスコア勝ち {}",
             LABELS[c],
             thousands(tally.wins[c]),
             pct(tally.wins[c]),
             thousands(filled),
             thousands(death),
-            thousands(time_up)
+            thousands(time_up),
+            thousands(repetition)
         ));
     }
     lines.push(format!(

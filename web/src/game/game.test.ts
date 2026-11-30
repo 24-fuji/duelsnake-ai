@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 // 盤面の座標などは 16x16 のルールで書いている
 import modelFile from "../../../model/recent-model/snake-model-16x16.json";
-import { GameEnv, type Action } from "./game";
+import { GameEnv, REPETITION_LIMIT, type Action } from "./game";
 import { rulesFromConfig, withTimeLimit, type GameRules, type Rules } from "./rules";
 import { manhattan, type Direction, type Position } from "./snake";
 import {
@@ -253,6 +253,56 @@ describe("ルール", () => {
     for (let i = 0; i < 5000; i++) env.step(none);
     expect(env.isOver).toBe(false);
     expect(env.remainingTicks).toBeNull();
+  });
+
+  /** 2 匹とも 2x2 の四角を回り続ける (1 周 4 手 = 8 ティック)。四角の角ごとに次の向きを入力する */
+  const circleAction = (env: GameEnv, player: number): Action[] => {
+    const { x, y } = env.fields[player].snake.head;
+    if (x === 1 && y === 1) return ["right"];
+    if (x === 2 && y === 1) return ["down"];
+    if (x === 2 && y === 2) return ["left"];
+    return ["up"];
+  };
+
+  const circlingEnv = (): GameEnv => {
+    const env = emptyEnv(withTimeLimit(baseRules(), 0));
+    for (const p of [0, 1]) setBody(env, p, [pos(1, 1), pos(1, 2), pos(2, 2)], "up");
+    return env;
+  };
+
+  it("同じ局面が 3 回目に現れたら (ループの 3 周目に入ったら) 千日手としてスコアで決める", () => {
+    const env = circlingEnv();
+    env.fields[1].snake.score = 2;
+    while (!env.isOver && env.tick < 1000) env.step([circleAction(env, 0), circleAction(env, 1)]);
+    expect(env.result).toEqual({ winner: 1, reason: "repetition" });
+    // 最初の 1 ティック目の局面が 8 ティックごとに戻り、3 回目 (2 周したあと) で決着する
+    expect(env.tick).toBe(1 + 8 * (REPETITION_LIMIT - 1));
+    expect(env.fields.every((f) => f.snake.alive)).toBe(true);
+  });
+
+  /** 3x2 の長方形 (x 5〜7, y 1〜2) を回り続ける (1 周 6 手 = 12 ティック) */
+  const rectangleAction = (env: GameEnv, player: number): Action[] => {
+    const { x, y } = env.fields[player].snake.head;
+    if (y === 1 && (x === 5 || x === 6)) return ["right"];
+    if (x === 7 && y === 1) return ["down"];
+    if (y === 2 && (x === 7 || x === 6)) return ["left"];
+    return ["up"];
+  };
+
+  it("長さの違うループもフィールドごとに数えて千日手にする", () => {
+    const env = emptyEnv(withTimeLimit(baseRules(), 0));
+    setBody(env, 0, [pos(1, 1), pos(1, 2), pos(2, 2)], "up");
+    setBody(env, 1, [pos(5, 1), pos(5, 2), pos(6, 2)], "up");
+    while (!env.isOver && env.tick < 1000) env.step([circleAction(env, 0), rectangleAction(env, 1)]);
+    expect(env.result?.reason).toBe("repetition");
+    // 長いほうのループ (12 ティック) が 2 周して 3 周目に入ったところで決着する
+    expect(env.tick).toBe(1 + 12 * (REPETITION_LIMIT - 1));
+  });
+
+  it("千日手で同点なら引き分け", () => {
+    const env = circlingEnv();
+    while (!env.isOver && env.tick < 1000) env.step([circleAction(env, 0), circleAction(env, 1)]);
+    expect(env.result).toEqual({ winner: null, reason: "repetition" });
   });
 
   it("制限時間は秒数で変えられる", () => {

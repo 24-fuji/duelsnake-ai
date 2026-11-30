@@ -3,13 +3,19 @@ import type { Rules } from "./rules";
 
 export const NUM_PLAYERS = 2;
 
+/**
+ * 両方のフィールドがそれぞれ同じ局面にこの回数だけ戻ったら (どちらもループが 2 周して 3 周目に入ったら)、
+ * 千日手としてスコアで勝敗を決める。2 つのフィールドは別々に動くので、ループの長さが違っても見つけられるよう、フィールドごとに数える
+ */
+export const REPETITION_LIMIT = 3;
+
 /** プレイヤーの行動。並び順がモデル出力 (Q 値) の並びになる */
 export type Action = "up" | "down" | "left" | "right" | "boost" | "use_item";
 
 export const ACTIONS: readonly Action[] = ["up", "down", "left", "right", "boost", "use_item"];
 
-/** filled はお邪魔ブロック以外のすべてのマスをヘビで埋めたこと */
-export type EndReason = "filled" | "death" | "time_up";
+/** filled はお邪魔ブロック以外のすべてのマスをヘビで埋めたこと。repetition は同じ局面の繰り返し (千日手) */
+export type EndReason = "filled" | "death" | "time_up" | "repetition";
 
 export interface GameResult {
   /** null は引き分け */
@@ -27,11 +33,29 @@ export class GameEnv {
   result: GameResult | null = null;
   /** アイテムとお邪魔ブロックの出現位置の選び方 */
   pick: Picker;
+  /** フィールドごとの、これまでに現れた局面ごとの回数。千日手の判定に使う */
+  private readonly seen = [new Map<string, number>(), new Map<string, number>()];
 
   constructor(rules: Rules, pick: Picker = randomPicker) {
     this.rules = rules;
     this.pick = pick;
     this.fields = [new Field(rules, pick), new Field(rules, pick)];
+    this.recordPosition();
+  }
+
+  /**
+   * フィールドごとに今の局面を数え、両方とも REPETITION_LIMIT 回目以上か (千日手か) を返す。
+   * 局面にティック数は入れない (同じ局面なら、そこからの進み方は同じになるため)
+   */
+  private recordPosition(): boolean {
+    let repeated = true;
+    this.fields.forEach((field, p) => {
+      const key = field.stateKey();
+      const count = (this.seen[p].get(key) ?? 0) + 1;
+      this.seen[p].set(key, count);
+      if (count < REPETITION_LIMIT) repeated = false;
+    });
+    return repeated;
   }
 
   get isOver(): boolean {
@@ -68,6 +92,9 @@ export class GameEnv {
     }
 
     this.result = this.judge();
+    if (this.result === null && this.recordPosition()) {
+      this.result = { winner: this.leaderByScore(), reason: "repetition" };
+    }
   }
 
   private applyAction(player: number, action: Action): void {
