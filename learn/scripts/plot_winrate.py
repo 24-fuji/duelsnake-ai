@@ -4,6 +4,9 @@
 
 CSV は学習 (learn/src/progress.rs) がモデルを保存するたびに 1 行ずつ足す。
 グラフの文字は、日本語のフォントが無い環境でも崩れないよう英語にしている。
+
+学習を再開すると旧モデル (main のモデル) が置き直されるので、途中で対戦相手が変わることがある。
+相手が変わると勝率を比べられないので、最初の相手 (いちばん少ない試合数の行の相手) との対戦の行だけを描く。
 """
 
 import csv
@@ -27,6 +30,12 @@ def read_rows(path: Path) -> list[dict[str, str]]:
     return sorted(rows, key=lambda r: int(r["games"]))
 
 
+def first_opponent_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    """最初の相手との対戦の行だけを返す (rows は試合数の順)"""
+    first = rows[0]["old_model_created_at"]
+    return [r for r in rows if r["old_model_created_at"] == first]
+
+
 def thousands(x: float, _pos: int = 0) -> str:
     return f"{x / 1000:,.0f}k" if x >= 1000 else f"{x:,.0f}"
 
@@ -38,6 +47,7 @@ def main() -> None:
     rows = read_rows(csv_path)
     if not rows:
         sys.exit(f"{csv_path} に記録がありません")
+    rows = first_opponent_rows(rows)
 
     games = [int(r["games"]) for r in rows]
     rate = [float(r["win_rate"]) * 100 for r in rows]
@@ -94,20 +104,6 @@ def main() -> None:
     ax_death.set_xlim(0, games[-1] * 1.06)
     ax_death.grid(alpha=0.3)
     ax_death.xaxis.set_major_formatter(FuncFormatter(thousands))
-
-    # 旧モデル (main のモデル) が途中で変わったところに縦線を引く
-    for prev, cur in zip(rows, rows[1:]):
-        if prev["old_model_created_at"] != cur["old_model_created_at"]:
-            for ax in (ax_rate, ax_death):
-                ax.axvline(int(cur["games"]), color="#d08a2a", linestyle=":", linewidth=1)
-            ax_rate.annotate(
-                "old model changed",
-                (int(cur["games"]), ax_rate.get_ylim()[1]),
-                textcoords="offset points",
-                xytext=(3, -12),
-                fontsize=8,
-                color="#d08a2a",
-            )
 
     fig.tight_layout()
     png_path.parent.mkdir(parents=True, exist_ok=True)
