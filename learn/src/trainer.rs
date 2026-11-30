@@ -90,6 +90,8 @@ struct WindowStats {
     games: u64,
     deaths: u64,
     draws: u64,
+    /// 引き分けのうち、決着がつかずに打ち切った試合 (arena::ABORT_TICKS)
+    aborted: u64,
     score_sum: i64,
     length_sum: usize,
     force_reward_sum: f64,
@@ -108,6 +110,7 @@ impl WindowStats {
             games: 0,
             deaths: 0,
             draws: 0,
+            aborted: 0,
             score_sum: 0,
             length_sum: 0,
             force_reward_sum: 0.0,
@@ -119,11 +122,13 @@ impl WindowStats {
         }
     }
 
-    fn record_game(&mut self, slot: &Slot, result: GameResult) {
+    /// 終わった試合を数える。`result` が None なら、決着がつかずに打ち切った試合 (引き分けに数える)
+    fn record_game(&mut self, slot: &Slot, result: Option<GameResult>) {
         let env = &slot.env;
         self.games += 1;
-        self.deaths += (result.reason == EndReason::Death) as u64;
-        self.draws += result.winner.is_none() as u64;
+        self.deaths += result.is_some_and(|r| r.reason == EndReason::Death) as u64;
+        self.draws += result.is_none_or(|r| r.winner.is_none()) as u64;
+        self.aborted += result.is_none() as u64;
         for (field, stream) in env.fields.iter().zip(&slot.streams) {
             self.score_sum += field.snake.score as i64;
             self.length_sum += field.snake.len();
@@ -519,11 +524,13 @@ impl Trainer {
                 }
             }
 
-            let Some(result) = slot.env.result else {
+            // 制限時間なしで決着がつかないまま長く続いた試合は、引き分けとして打ち切る (ゲームのルールではない安全策)
+            let result = slot.env.result;
+            if result.is_none() && slot.env.tick < arena::ABORT_TICKS {
                 continue;
-            };
+            }
             for (p, stream) in slot.streams.iter_mut().enumerate() {
-                stream.reward += match result.winner {
+                stream.reward += match result.and_then(|r| r.winner) {
                     Some(w) if w == p => reward_cfg.win,
                     Some(_) => reward_cfg.lose,
                     None => reward_cfg.draw,
@@ -670,6 +677,7 @@ impl Trainer {
             avg_force_reward: stats.force_reward_sum / snakes,
             death_rate: stats.deaths as f64 / games,
             draw_rate: stats.draws as f64 / games,
+            aborted: stats.aborted,
             avg_ticks: stats.ticks_sum as f64 / games,
             games_per_sec: stats.games as f64 / stats.started.elapsed().as_secs_f64(),
             action_rates: stats.action_counts.map(|c| c as f64 / greedy),

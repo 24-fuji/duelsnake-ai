@@ -6,13 +6,10 @@ import { SnakeModel } from "./ai/model";
 import { itemImageUrl } from "./components/draw";
 import { GameScreen, type Layout, type Mode } from "./components/GameScreen";
 import { RulesScreen } from "./components/RulesScreen";
-import { formatTimeLimit, SoloScreen } from "./components/SoloScreen";
-import {
-  SOLO_DEFAULT_TIME_LIMIT,
-  SOLO_POISON_GROW,
-  SOLO_POISON_MULTIPLIER,
-  SOLO_TIME_LIMITS,
-} from "./game/solo";
+import { SoloScreen } from "./components/SoloScreen";
+import { TimeLimitControl } from "./components/TimeLimitControl";
+import { SOLO_POISON_GROW, SOLO_POISON_MULTIPLIER } from "./game/solo";
+import { DEFAULT_TIME_LIMIT } from "./game/timeLimit";
 
 /** 最初に選ぶ盤面。そのモデルが無ければ一覧の先頭を選ぶ */
 const DEFAULT_BOARD = "16x16";
@@ -118,8 +115,8 @@ export function App() {
     setAutoStartWatch(false);
     setMode(next);
   };
-  /** 一人モードの制限時間 (秒)。0 は制限なし */
-  const [soloTimeLimit, setSoloTimeLimit] = useState(SOLO_DEFAULT_TIME_LIMIT);
+  /** 制限時間 (秒)。0 は制限なし。対戦と一人モードで共通 */
+  const [timeLimit, setTimeLimit] = useState(DEFAULT_TIME_LIMIT);
   const [difficulty, setDifficulty] = useState("hard");
   const [speed, setSpeed] = useState(1);
   const [autoRestart, setAutoRestart] = useState(true);
@@ -235,28 +232,7 @@ export function App() {
               options={BUNDLED_MODELS.map((m) => ({ value: m.key, label: `${m.width} × ${m.height}` }))}
             />
             <Segmented label="モード" value={mode} onChange={changeMode} options={MODE_OPTIONS} />
-            {solo && (
-              <label>
-                制限時間
-                <input
-                  type="range"
-                  min={0}
-                  max={SOLO_TIME_LIMITS.length - 1}
-                  step={1}
-                  list="solo-time-limits"
-                  value={SOLO_TIME_LIMITS.indexOf(soloTimeLimit)}
-                  onChange={(e) => setSoloTimeLimit(SOLO_TIME_LIMITS[Number(e.target.value)])}
-                  // マウスで動かしたあともフォーカスが残ると、Enter や矢印キーをゲームに渡せないので外す
-                  onPointerUp={(e) => e.currentTarget.blur()}
-                />
-                <datalist id="solo-time-limits">
-                  {SOLO_TIME_LIMITS.map((_, i) => (
-                    <option key={i} value={i} />
-                  ))}
-                </datalist>
-                <span className="time-limit-value">{formatTimeLimit(soloTimeLimit)}</span>
-              </label>
-            )}
+            <TimeLimitControl value={timeLimit} onChange={setTimeLimit} />
             <Segmented
               label="難易度"
               value={difficulty}
@@ -299,17 +275,18 @@ export function App() {
           !error && <p>モデルを読み込み中...</p>
         ) : mode === "solo" ? (
           <SoloScreen
-            key={`${current.id}-solo-${soloTimeLimit}`}
+            key={`${current.id}-solo-${timeLimit}`}
             game={current.model.info.game}
-            timeLimitSeconds={soloTimeLimit}
+            timeLimitSeconds={timeLimit}
             layout={layout}
             active={!showRules}
           />
         ) : (
           <GameScreen
-            key={`${current.id}-${mode}-${difficulty}`}
+            key={`${current.id}-${mode}-${difficulty}-${timeLimit}`}
             model={current.model}
             mode={mode}
+            timeLimitSeconds={timeLimit}
             assist={assistLevel(difficulty)}
             onModeChange={changeMode}
             autoStart={autoStartWatch}
@@ -370,9 +347,13 @@ export function App() {
           {solo && (
             <p>
               一人モード: 妨害ブロック消去とお邪魔は出ず、毒リンゴが対戦の {SOLO_POISON_MULTIPLIER} 倍出ます。
-              盤面をすべて埋めるとクリアです。制限時間は「制限時間」のバーで選べます (左端は制限なし)。
+              盤面をすべて埋めるとクリアです。
             </p>
           )}
+          <p>
+            制限時間は「制限時間」のバーか、その横の欄に秒数を打って選べます (バーの左端と空欄は制限なし)。
+            変えると試合をやり直します。
+          </p>
           <p>
             <button onClick={openRules} disabled={!current}>
               ルールを確認する

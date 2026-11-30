@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 // 盤面の座標などは 16x16 のルールで書いている
 import modelFile from "../../../model/recent-model/snake-model-16x16.json";
 import { GameEnv, type Action } from "./game";
-import { rulesFromConfig, type GameRules, type Rules } from "./rules";
+import { rulesFromConfig, withTimeLimit, type GameRules, type Rules } from "./rules";
 import { manhattan, type Direction, type Position } from "./snake";
 import {
   encodeObservation,
@@ -44,7 +44,11 @@ function setBody(env: GameEnv, player: number, body: Position[], dir: Direction)
 describe("ルール", () => {
   it("秒数をティック数に四捨五入する", () => {
     const r = baseRules();
-    expect(r.timeLimitTicks).toBe(300);
+    const grid = (modelFile.game as GameRules).grid;
+    const timed = rulesFromConfig({ ...(modelFile.game as GameRules), grid: { ...grid, time_limit_seconds: 30 } });
+    expect(timed.timeLimitTicks).toBe(300);
+    const untimed = rulesFromConfig({ ...(modelFile.game as GameRules), grid: { ...grid, time_limit_seconds: null } });
+    expect(untimed.timeLimitTicks).toBeNull();
     expect(r.normalIntervalTicks).toBe(2);
     expect(r.boostIntervalTicks).toBe(1);
     expect(r.boostDurationTicks).toBe(50);
@@ -234,12 +238,26 @@ describe("ルール", () => {
   });
 
   it("時間切れはスコアで決める", () => {
-    const env = emptyEnv({ ...baseRules(), normalIntervalTicks: 10_000 });
+    const env = emptyEnv({ ...withTimeLimit(baseRules(), 30), normalIntervalTicks: 10_000 });
     env.fields[0].snake.score = 3;
     for (let i = 0; i < 299; i++) env.step(none);
     expect(env.isOver).toBe(false);
+    expect(env.remainingTicks).toBe(1);
     env.step(none);
     expect(env.result).toEqual({ winner: 0, reason: "time_up" });
+  });
+
+  it("制限時間なしなら、ぶつかるか盤面を埋めるまで続く", () => {
+    const env = emptyEnv({ ...withTimeLimit(baseRules(), 0), normalIntervalTicks: 10_000 });
+    env.fields[0].snake.score = 3;
+    for (let i = 0; i < 5000; i++) env.step(none);
+    expect(env.isOver).toBe(false);
+    expect(env.remainingTicks).toBeNull();
+  });
+
+  it("制限時間は秒数で変えられる", () => {
+    expect(withTimeLimit(baseRules(), 90).timeLimitTicks).toBe(900);
+    expect(withTimeLimit(baseRules(), 0).timeLimitTicks).toBeNull();
   });
 
   it("お邪魔ブロックは遅れて相手の頭から離れた位置に出る", () => {
@@ -286,6 +304,20 @@ describe("ルール", () => {
 });
 
 describe("観測", () => {
+  it("残り時間は制限時間に対する割合で、制限時間なしならいつも 1", () => {
+    const vector = new Float32Array(22);
+    const grid = new Float32Array(17 * 16 * 16);
+    const timed = emptyEnv({ ...withTimeLimit(baseRules(), 30), normalIntervalTicks: 10_000 });
+    for (let i = 0; i < 75; i++) timed.step(none);
+    encodeObservation(timed, 0, spec, grid, vector);
+    expect(vector[9]).toBe(0.75);
+
+    const untimed = emptyEnv({ ...withTimeLimit(baseRules(), 0), normalIntervalTicks: 10_000 });
+    for (let i = 0; i < 5000; i++) untimed.step(none);
+    encodeObservation(untimed, 0, spec, grid, vector);
+    expect(vector[9]).toBe(1);
+  });
+
   it("自分のフィールドから見た観測を作る", () => {
     const env = emptyEnv();
     env.fields[0].items.push({ pos: pos(2, 3), kind: "gold_apple" });

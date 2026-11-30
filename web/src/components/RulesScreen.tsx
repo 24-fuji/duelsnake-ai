@@ -1,8 +1,8 @@
 import { useMemo } from "react";
 import { rulesFromConfig, type GameRules } from "../game/rules";
-import { SOLO_POISON_GROW, SOLO_POISON_MULTIPLIER, SOLO_TIME_LIMITS, soloRules } from "../game/solo";
+import { SOLO_POISON_GROW, SOLO_POISON_MULTIPLIER, soloRules } from "../game/solo";
+import { formatTimeLimit, MAX_TIME_LIMIT, TIME_LIMIT_STEPS } from "../game/timeLimit";
 import { itemImageUrl, type Sprite } from "./draw";
-import { formatTimeLimit } from "./SoloScreen";
 
 interface Props {
   /** 選んでいる盤面のモデルのルール。数値はここから出す */
@@ -18,7 +18,8 @@ export function RulesScreen({ game, onBack }: Props) {
   const sec = (ticks: number) => `${Number((ticks * rules.tickSeconds).toFixed(2))} 秒`;
   const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`);
   const icon = (kind: Sprite) => <img className="item-icon" src={itemImageUrl(kind)} alt="" />;
-  const maxSoloLimit = formatTimeLimit(SOLO_TIME_LIMITS[SOLO_TIME_LIMITS.length - 1]);
+  const [minStep, maxStep] = [TIME_LIMIT_STEPS[1], TIME_LIMIT_STEPS[TIME_LIMIT_STEPS.length - 1]];
+  const stepWidth = TIME_LIMIT_STEPS[2] - TIME_LIMIT_STEPS[1];
 
   return (
     <div className="rules-page">
@@ -35,7 +36,11 @@ export function RulesScreen({ game, onBack }: Props) {
         <ul>
           <li>2人対戦のスネークゲームです。それぞれ自分専用の盤面で、自分のヘビを操作します。</li>
           <li>2つの盤面は別々で、相手に影響を与えられるのは「お邪魔」アイテムだけです。</li>
-          <li>制限時間は {sec(rules.timeLimitTicks)} です。</li>
+          <li>
+            制限時間は、設定の「制限時間」のバーで、なし、または {minStep} 秒から {maxStep} 秒まで ({stepWidth} 秒刻み)
+            から選べます。バーの横の欄に秒数を打てば、ほかの秒数 (最大 {formatTimeLimit(MAX_TIME_LIMIT)}) にもできます。
+          </li>
+          <li>制限時間なしのときは、どちらかがぶつかるか盤面を埋めるまで続きます。</li>
           <li>壁にぶつかるとゲームオーバー (負け) です。</li>
           <li>妨害ブロック {icon("obstacle")} にぶつかるとゲームオーバー (負け) です。</li>
           <li>自分自身の体にぶつかるとゲームオーバー (負け) です。</li>
@@ -216,7 +221,7 @@ export function RulesScreen({ game, onBack }: Props) {
               <td>スコアが高いほうの勝ち。同点なら引き分け</td>
             </tr>
             <tr>
-              <td>制限時間まで両方とも無事</td>
+              <td>制限時間があり、制限時間まで両方とも無事</td>
               <td>スコアが高いほうの勝ち。同点なら引き分け</td>
             </tr>
           </tbody>
@@ -236,7 +241,7 @@ export function RulesScreen({ game, onBack }: Props) {
             毒リンゴが対戦の {SOLO_POISON_MULTIPLIER} 倍 ({solo.poisonApples} 個) 出て、取ると長さが {-SOLO_POISON_GROW}{" "}
             マス縮みます。
           </li>
-          <li>制限時間は、なし、または 30 秒から {maxSoloLimit}まで (30 秒刻み) から選べます。</li>
+          <li>制限時間は、対戦と同じように選べます。</li>
           <li>すべてのマスを埋めるとクリアで、クリアまでの時間と取ったリンゴの数が表示されます。</li>
           <li>ぶつかるか、制限時間になると終わりです。それ以外は対戦と同じルールです。</li>
         </ul>

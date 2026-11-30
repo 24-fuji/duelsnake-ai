@@ -4,7 +4,8 @@ export interface GameRules {
     width: number;
     height: number;
     tick_seconds: number;
-    time_limit_seconds: number;
+    /** 制限時間 (秒)。null なら制限時間なし。古いモデルは 30 */
+    time_limit_seconds: number | null;
   };
   snake: {
     initial_length: number;
@@ -40,7 +41,8 @@ export interface Rules {
   width: number;
   height: number;
   tickSeconds: number;
-  timeLimitTicks: number;
+  /** 制限時間のティック数。null なら制限時間なし */
+  timeLimitTicks: number | null;
   initialLength: number;
   normalIntervalTicks: number;
   boostIntervalTicks: number;
@@ -57,6 +59,12 @@ export interface Rules {
   poisonApple: AppleEffect;
 }
 
+/** `rules` の制限時間を `seconds` 秒に変えたルール。0 なら制限時間なし */
+export function withTimeLimit(rules: Rules, seconds: number): Rules {
+  const timeLimitTicks = seconds > 0 ? Math.max(1, Math.round(seconds / rules.tickSeconds)) : null;
+  return { ...rules, timeLimitTicks };
+}
+
 export function rulesFromConfig(cfg: GameRules): Rules {
   const tick = cfg.grid.tick_seconds;
   // 0.6 / 0.1 = 5.999... のような誤差で1ティックずれないよう四捨五入する
@@ -67,7 +75,7 @@ export function rulesFromConfig(cfg: GameRules): Rules {
     width: cfg.grid.width,
     height: cfg.grid.height,
     tickSeconds: tick,
-    timeLimitTicks: Math.max(1, ticks(cfg.grid.time_limit_seconds)),
+    timeLimitTicks: cfg.grid.time_limit_seconds === null ? null : Math.max(1, ticks(cfg.grid.time_limit_seconds)),
     initialLength: cfg.snake.initial_length,
     normalIntervalTicks: Math.max(1, ticks(cfg.snake.normal_speed_interval_sec)),
     boostIntervalTicks: Math.max(1, ticks(cfg.snake.boost_speed_interval_sec)),

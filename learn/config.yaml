@@ -8,7 +8,8 @@ game:
     width: 8
     height: 8
     tick_seconds: 0.1 # 1ティックの長さ。以下の秒数はすべてティック数に丸めて扱う
-    time_limit_seconds: 30.0
+    # 制限時間 (秒)。null なら制限時間なしで、どちらかが衝突するか盤面を埋めるまで続ける
+    time_limit_seconds: null
 
   snake:
     initial_length: 3

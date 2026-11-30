@@ -463,8 +463,18 @@ button {
   white-space: nowrap;
 }
 
-/* 一人モードの制限時間。値の文字数が変わっても設定欄がずれないよう幅を取っておく */
+/* 制限時間の秒数の欄。値の文字数が変わっても設定欄がずれないよう幅を取っておく */
 .time-limit-value {
-  min-width: 5.5em;
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  min-width: 6em;
   font-variant-numeric: tabular-nums;
+}
+
+.time-limit-input {
+  width: 4em;
+  padding: 2px 4px;
+  font: inherit;
+  text-align: right;
 }

@@ -89,8 +89,11 @@ impl GameEnv {
         self.result.is_some()
     }
 
-    pub fn remaining_ticks(&self) -> u32 {
-        self.rules.time_limit_ticks.saturating_sub(self.tick)
+    /// 残りのティック数。制限時間なしなら None
+    pub fn remaining_ticks(&self) -> Option<u32> {
+        self.rules
+            .time_limit_ticks
+            .map(|limit| limit.saturating_sub(self.tick))
     }
 
     /// このプレイヤーが次のティックの前に行動を決める必要があるか
@@ -152,7 +155,11 @@ impl GameEnv {
             (_, [true, false]) => (Some(0), EndReason::Death),
             (_, [false, true]) => (Some(1), EndReason::Death),
             (_, [false, false]) => (self.leader_by_score(), EndReason::Death),
-            _ if self.tick >= self.rules.time_limit_ticks => {
+            _ if self
+                .rules
+                .time_limit_ticks
+                .is_some_and(|limit| self.tick >= limit) =>
+            {
                 (self.leader_by_score(), EndReason::TimeUp)
             }
             _ => return None,

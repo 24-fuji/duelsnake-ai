@@ -28,6 +28,13 @@ fn empty_env() -> GameEnv {
     empty_env_with(rules())
 }
 
+/// 制限時間 30 秒 (300 ティック) のルール
+fn timed_rules() -> Rules {
+    let mut rules = rules();
+    rules.time_limit_ticks = Some(300);
+    rules
+}
+
 fn pos(x: i32, y: i32) -> Position {
     Position { x, y }
 }
@@ -50,7 +57,12 @@ fn set_body(env: &mut GameEnv, player: usize, body: &[Position], dir: Direction)
 #[test]
 fn seconds_are_rounded_to_ticks() {
     let r = rules();
-    assert_eq!(r.time_limit_ticks, 300);
+    // config.yaml は制限時間なし (null)
+    assert_eq!(r.time_limit_ticks, None);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("config.yaml");
+    let mut game = Config::load(&path).unwrap().game;
+    game.grid.time_limit_seconds = Some(30.0);
+    assert_eq!(Rules::from_config(&game).time_limit_ticks, Some(300));
     assert_eq!(r.normal_interval_ticks, 2);
     assert_eq!(r.boost_interval_ticks, 1);
     assert_eq!(r.boost_duration_ticks, 50);
@@ -287,7 +299,7 @@ fn simultaneous_fills_are_decided_by_score() {
 
 #[test]
 fn time_up_is_decided_by_score() {
-    let mut r = rules();
+    let mut r = timed_rules();
     r.normal_interval_ticks = 10_000; // 動かないようにする
     let mut env = empty_env_with(r);
     env.fields[0].snake.score = 3;
@@ -295,10 +307,44 @@ fn time_up_is_decided_by_score() {
         env.step([None, None]);
     }
     assert!(!env.is_over());
+    assert_eq!(env.remaining_ticks(), Some(1));
     env.step([None, None]);
     let result = env.result.expect("試合が終わっていない");
     assert_eq!(result.winner, Some(0));
     assert_eq!(result.reason, EndReason::TimeUp);
+}
+
+#[test]
+fn without_time_limit_the_game_goes_on() {
+    let mut r = rules();
+    r.normal_interval_ticks = 10_000; // 動かないようにする
+    let mut env = empty_env_with(r);
+    env.fields[0].snake.score = 3;
+    for _ in 0..5_000 {
+        env.step([None, None]);
+    }
+    assert!(!env.is_over());
+    assert_eq!(env.remaining_ticks(), None);
+
+    // 残り時間の入力は、制限時間なしならいつも 1
+    let mut grid = vec![0.0; GRID_CHANNELS * 16 * 16];
+    let mut vector = vec![0.0; VECTOR_FEATURES];
+    encode(&env, 0, &mut grid, &mut vector);
+    assert_eq!(vector[9], 1.0);
+}
+
+#[test]
+fn time_remaining_decreases_with_time_limit() {
+    let mut r = timed_rules();
+    r.normal_interval_ticks = 10_000; // 動かないようにする
+    let mut env = empty_env_with(r);
+    for _ in 0..75 {
+        env.step([None, None]);
+    }
+    let mut grid = vec![0.0; GRID_CHANNELS * 16 * 16];
+    let mut vector = vec![0.0; VECTOR_FEATURES];
+    encode(&env, 0, &mut grid, &mut vector);
+    assert_eq!(vector[9], 0.75);
 }
 
 #[test]

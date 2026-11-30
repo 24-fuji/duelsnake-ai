@@ -98,10 +98,10 @@ struct VersusArgs {
     /// 指定すると、--size が無ければこのモデルの盤面だけで対戦する
     #[arg(long, value_name = "MODEL_JSON")]
     new: Option<PathBuf>,
-    /// 制限時間 (秒)。config.yaml の game.grid.time_limit_seconds の代わりに使う。
-    /// 制限時間を延ばしたときの終盤 (体が長くなってからの生き残り合い) を、学習し直さずに比べるときに使う
-    #[arg(long, value_name = "SECONDS", value_parser = parse_time_limit)]
-    time_limit: Option<f32>,
+    /// 制限時間 (秒、none なら制限時間なし)。config.yaml の game.grid.time_limit_seconds の代わりに使う。
+    /// 制限時間を変えたときの戦い方を、学習し直さずに比べるときに使う
+    #[arg(long, value_name = "SECONDS|none", value_parser = parse_time_limit)]
+    time_limit: Option<TimeLimit>,
     /// 推論時の安全装置 (次の移動で衝突する手や、体が退くまで動き続けられない手を避ける) を付けるモデル
     #[arg(long, value_enum, default_value_t = SafetyFor::None)]
     safety: SafetyFor,
@@ -392,7 +392,7 @@ fn save_branch_model_as_previous(out_dir: &Path, model_file: &str) -> Result<Pat
 fn versus(args: VersusArgs) -> Result<(), Box<dyn std::error::Error>> {
     let (config_path, out_dir) = resolve_paths(args.config, args.out_dir);
     let mut config = Config::load(&config_path)?;
-    if let Some(seconds) = args.time_limit {
+    if let Some(TimeLimit(seconds)) = args.time_limit {
         config.game.grid.time_limit_seconds = seconds;
     }
     let mut lines = Vec::new();
@@ -427,10 +427,10 @@ fn versus(args: VersusArgs) -> Result<(), Box<dyn std::error::Error>> {
     lines.insert(
         0,
         format!(
-            "DuelSnake-AI 旧モデル vs 新モデル (盤面 {} / 各 {} 試合 / 制限時間 {} 秒{} / デバイス {device:?} / スレッド {threads} / 同時対戦 {envs} / シード {seed})",
+            "DuelSnake-AI 旧モデル vs 新モデル (盤面 {} / 各 {} 試合 / 制限時間 {}{} / デバイス {device:?} / スレッド {threads} / 同時対戦 {envs} / シード {seed})",
             sizes.iter().map(|&s| size_text(s)).collect::<Vec<_>>().join(", "),
             thousands(args.games),
-            config.game.grid.time_limit_seconds,
+            time_limit_text(config.game.grid.time_limit_seconds),
             if args.time_limit.is_some() {
                 " (--time-limit で指定)"
             } else {
@@ -485,13 +485,12 @@ fn versus(args: VersusArgs) -> Result<(), Box<dyn std::error::Error>> {
         }
         for (c, label) in [(OLD, "旧モデル"), (NEW, "新モデル")] {
             let trained = &contenders[c].game;
-            if args.time_limit.is_some()
-                && trained.grid.time_limit_seconds != game.grid.time_limit_seconds
-            {
-                section.push(format!(
-                    "注意: {label}は制限時間 {} 秒で学習したモデルです。残り時間の入力 (time_remaining) は {} 秒で 1 から 0 まで減ります",
-                    trained.grid.time_limit_seconds, game.grid.time_limit_seconds
-                ));
+            if let Some(note) = time_limit_note(
+                label,
+                trained.grid.time_limit_seconds,
+                game.grid.time_limit_seconds,
+            ) {
+                section.push(note);
             }
             let mut trained = trained.clone();
             trained.grid.time_limit_seconds = game.grid.time_limit_seconds;
@@ -539,12 +538,48 @@ fn parse_size(text: &str) -> Result<(i32, i32), String> {
     size.ok_or_else(|| format!("盤面は 8-8 や 12-10 の形で指定してください: {text}"))
 }
 
-/// 制限時間の指定 (秒)。1 ティック以上の正の値
-fn parse_time_limit(text: &str) -> Result<f32, String> {
-    match text.trim().parse::<f32>() {
-        Ok(seconds) if seconds.is_finite() && seconds > 0.0 => Ok(seconds),
-        _ => Err(format!("制限時間は正の秒数で指定してください: {text}")),
+/// `--time-limit` の指定。None は制限時間なし
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct TimeLimit(Option<f32>);
+
+/// 制限時間の指定。正の秒数か、制限時間なしの none
+fn parse_time_limit(text: &str) -> Result<TimeLimit, String> {
+    let text = text.trim();
+    if text.eq_ignore_ascii_case("none") {
+        return Ok(TimeLimit(None));
     }
+    match text.parse::<f32>() {
+        Ok(seconds) if seconds.is_finite() && seconds > 0.0 => Ok(TimeLimit(Some(seconds))),
+        _ => Err(format!(
+            "制限時間は正の秒数か none (制限時間なし) で指定してください: {text}"
+        )),
+    }
+}
+
+/// 制限時間の表示 (例: 30 秒、なし)
+fn time_limit_text(seconds: Option<f32>) -> String {
+    match seconds {
+        Some(seconds) => format!("{seconds} 秒"),
+        None => "なし".to_string(),
+    }
+}
+
+/// モデルを学習したときの制限時間 `trained` と対戦の制限時間 `game` が違うときの注意書き
+fn time_limit_note(label: &str, trained: Option<f32>, game: Option<f32>) -> Option<String> {
+    if trained == game {
+        return None;
+    }
+    Some(match (trained, game) {
+        (None, _) => format!(
+            "注意: {label}は制限時間なしで学習したモデルです。残り時間の入力 (time_remaining) はいつも 1 にします"
+        ),
+        (Some(trained), None) => format!(
+            "注意: {label}は制限時間 {trained} 秒で学習したモデルです。制限時間なしの対戦では、残り時間の入力 (time_remaining) はいつも 1 です"
+        ),
+        (Some(trained), Some(game)) => format!(
+            "注意: {label}は制限時間 {trained} 秒で学習したモデルです。残り時間の入力 (time_remaining) は {game} 秒で 1 から 0 まで減ります"
+        ),
+    })
 }
 
 /// 画面とログに出す盤面の大きさ (例: 8-8)
@@ -664,8 +699,10 @@ mod tests {
 
     #[test]
     fn parses_time_limits() {
-        assert_eq!(parse_time_limit("120"), Ok(120.0));
-        assert_eq!(parse_time_limit("30.5"), Ok(30.5));
+        assert_eq!(parse_time_limit("120"), Ok(TimeLimit(Some(120.0))));
+        assert_eq!(parse_time_limit("30.5"), Ok(TimeLimit(Some(30.5))));
+        assert_eq!(parse_time_limit("none"), Ok(TimeLimit(None)));
+        assert_eq!(parse_time_limit("None"), Ok(TimeLimit(None)));
         for bad in ["", "0", "-30", "abc", "inf", "NaN"] {
             assert!(parse_time_limit(bad).is_err(), "{bad}");
         }
