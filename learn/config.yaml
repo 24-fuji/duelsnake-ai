@@ -8,8 +8,9 @@ game:
     width: 8
     height: 8
     tick_seconds: 0.1 # 1ティックの長さ。以下の秒数はすべてティック数に丸めて扱う
-    # 制限時間 (秒)。null なら制限時間なしで、どちらかが衝突するか盤面を埋めるまで続ける
-    time_limit_seconds: null
+    # 制限時間 (秒)。null なら制限時間なしで、どちらかが衝突するか盤面を埋めるまで続ける。
+    # 学習では `just train --no-limit` (`just train-resume --no-limit`) とすると、ここの値によらず制限時間なしにする
+    time_limit_seconds: 30.0
 
   snake:
     initial_length: 3
@@ -145,6 +146,9 @@ train:
   # --auto-commit を付けたとき (just train / just train-resume)、通算試合数がこの数の倍数を越えるごとに
   # 最新モデルを保存し、"model update" で git にコミットしてプッシュする
   commit_interval_games: 100000
+  # log_interval_seconds ごとの統計で、時間切れのスコア判定で勝ち負けが決まった試合の割合がこれ以上なら、
+  # --no-limit (制限時間なし) での学習を勧める警告を出す (10 分に 1 回まで)。0 なら出さない
+  time_up_warning_rate: 0.3
 
 # --- 書き出し ---
 export:

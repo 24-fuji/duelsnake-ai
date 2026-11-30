@@ -8,6 +8,7 @@ build-learn:
 # 自己対戦で学習する。Ctrl+C で中断するとモデルを保存 (オプションは `just train --help`)
 # 通算 10 万試合 (train.commit_interval_games) ごとに最新モデルを "model update" でコミットしてプッシュする
 # `just train --commit-on-interrupt` とすると、Ctrl+C で中断したときも保存した最新モデルをコミットしてプッシュする
+# `just train --no-limit` とすると、制限時間なしで学習する (train-resume にも付けられる)
 train *ARGS:
     cd learn && cargo run --release -- --auto-commit {{ARGS}}
 

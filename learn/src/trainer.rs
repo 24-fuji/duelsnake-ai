@@ -26,6 +26,30 @@ const MODEL_COMMIT_MESSAGE: &str = "model update";
 /// 旧モデルとの対戦に使う乱数シード。毎回同じ盤面で対戦させ、勝率の推移に盤面の運が混ざらないようにする
 const EVAL_SEED: u64 = 20_261_126;
 
+/// 時間切れのスコア判定の警告を出すのに要る、統計の 1 区切りの試合数。少ないと割合がぶれるので出さない
+const TIME_UP_WARNING_MIN_GAMES: u64 = 100;
+/// 時間切れのスコア判定の警告を出す間隔の最小値。統計を書くたびに同じ警告が並ばないようにする
+const TIME_UP_WARNING_INTERVAL: Duration = Duration::from_secs(600);
+
+/// 時間切れのスコア判定で勝ち負けが決まった試合の割合が `threshold` 以上なら、
+/// 制限時間なし (--no-limit) での学習を勧める警告の文を返す。`threshold` が 0 以下なら出さない
+fn time_up_warning(games: u64, time_up_wins: u64, threshold: f64) -> Option<String> {
+    if threshold <= 0.0 || games < TIME_UP_WARNING_MIN_GAMES {
+        return None;
+    }
+    let rate = time_up_wins as f64 / games as f64;
+    (rate >= threshold).then(|| {
+        format!(
+            "警告: 直近 {} 試合のうち {:.0}% ({} 試合) が、時間切れのスコア判定で勝ち負けが決まりました (警告の基準 {:.0}%)。\
+             生き残って勝つ戦い方を学ばせるなら、`just train-resume --no-limit` で制限時間なしの学習に切り替えることを検討してください",
+            thousands(games),
+            rate * 100.0,
+            thousands(time_up_wins),
+            threshold * 100.0
+        )
+    })
+}
+
 /// 最新モデルを git にコミットしてプッシュするタイミング
 #[derive(Debug, Clone, Copy)]
 pub struct CommitPolicy {
@@ -92,6 +116,8 @@ struct WindowStats {
     draws: u64,
     /// 引き分けのうち、決着がつかずに打ち切った試合 (arena::ABORT_TICKS)
     aborted: u64,
+    /// 時間切れのスコア判定で勝ち負けが決まった試合 (引き分けは数えない)
+    time_up_wins: u64,
     score_sum: i64,
     length_sum: usize,
     force_reward_sum: f64,
@@ -111,6 +137,7 @@ impl WindowStats {
             deaths: 0,
             draws: 0,
             aborted: 0,
+            time_up_wins: 0,
             score_sum: 0,
             length_sum: 0,
             force_reward_sum: 0.0,
@@ -129,6 +156,9 @@ impl WindowStats {
         self.deaths += result.is_some_and(|r| r.reason == EndReason::Death) as u64;
         self.draws += result.is_none_or(|r| r.winner.is_none()) as u64;
         self.aborted += result.is_none() as u64;
+        self.time_up_wins += result
+            .is_some_and(|r| r.reason == EndReason::TimeUp && r.winner.is_some())
+            as u64;
         for (field, stream) in env.fields.iter().zip(&slot.streams) {
             self.score_sum += field.snake.score as i64;
             self.length_sum += field.snake.len();
@@ -247,6 +277,7 @@ impl Trainer {
         let log_interval = Duration::from_secs(self.config.train.log_interval_seconds);
         let mut stats = WindowStats::new();
         let mut status = StatusLine::new();
+        let mut last_time_up_warning: Option<Instant> = None;
 
         while running.load(Ordering::SeqCst)
             && max_games.is_none_or(|m| self.info.games - session_start < m)
@@ -257,6 +288,18 @@ impl Trainer {
 
             if stats.games > 0 && stats.started.elapsed() >= log_interval {
                 log.stats(&self.stats_row(&stats))?;
+                let warning = time_up_warning(
+                    stats.games,
+                    stats.time_up_wins,
+                    self.config.train.time_up_warning_rate,
+                );
+                if let Some(message) = warning.filter(|_| {
+                    last_time_up_warning.is_none_or(|t| t.elapsed() >= TIME_UP_WARNING_INTERVAL)
+                }) {
+                    status.message(&message);
+                    log.event(&message)?;
+                    last_time_up_warning = Some(Instant::now());
+                }
                 stats = WindowStats::new();
             }
             let crossed = |interval: u64| self.info.games / interval > games_before / interval;
@@ -678,9 +721,28 @@ impl Trainer {
             death_rate: stats.deaths as f64 / games,
             draw_rate: stats.draws as f64 / games,
             aborted: stats.aborted,
+            time_up_win_rate: stats.time_up_wins as f64 / games,
             avg_ticks: stats.ticks_sum as f64 / games,
             games_per_sec: stats.games as f64 / stats.started.elapsed().as_secs_f64(),
             action_rates: stats.action_counts.map(|c| c as f64 / greedy),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn warns_when_many_games_are_decided_by_time_up() {
+        // 基準 30% を超えたら警告する
+        let message = time_up_warning(1000, 400, 0.3).expect("警告が出ない");
+        assert!(message.contains("40%"), "{message}");
+        assert!(message.contains("--no-limit"), "{message}");
+        assert!(time_up_warning(1000, 300, 0.3).is_some());
+        // 基準に届かない、試合が少ない、基準が 0 のときは出さない
+        assert!(time_up_warning(1000, 299, 0.3).is_none());
+        assert!(time_up_warning(99, 99, 0.3).is_none());
+        assert!(time_up_warning(1000, 1000, 0.0).is_none());
     }
 }

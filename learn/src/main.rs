@@ -76,6 +76,10 @@ struct Cli {
     /// Ctrl+C で中断したとき、保存した最新モデルを "model update" で git にコミットしてプッシュする
     #[arg(long)]
     commit_on_interrupt: bool,
+    /// 制限時間なしで学習する (config.yaml の game.grid.time_limit_seconds の代わりに使う)。
+    /// どちらかが衝突するか盤面を埋めるまで試合を続け、時間切れのスコア判定では決着しない
+    #[arg(long)]
+    no_limit: bool,
 }
 
 #[derive(Subcommand)]
@@ -194,6 +198,9 @@ fn train(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(envs) = cli.envs {
         config.train.num_envs = envs.max(1);
     }
+    if cli.no_limit {
+        config.game.grid.time_limit_seconds = None;
+    }
     let threads = set_threads(cli.threads);
     let device = Device::cuda_if_available();
     let seed = cli.seed.unwrap_or_else(rand::random);
@@ -302,6 +309,11 @@ fn train(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             trainer.spec().parameter_count()
         ),
         format!("  シード     : {seed}"),
+        format!(
+            "  制限時間   : {}{}",
+            time_limit_text(config.game.grid.time_limit_seconds),
+            if cli.no_limit { " (--no-limit)" } else { "" }
+        ),
         format!(
             "  引力       : リンゴ {} / 金のリンゴ {} (range {})",
             force.normal_apple_attraction, force.gold_apple_attraction, force.attraction_range

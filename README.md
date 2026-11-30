@@ -25,6 +25,7 @@ just train                # Ctrl+C で中断すると model/ に保存して終�
 just train --games 50000  # 指定した試合数で終了
 just train --commit-on-interrupt  # Ctrl+C で中断したら、保存した最新モデルをコミットしてプッシュする
 just train-resume         # 同じ盤面サイズの最新モデルから再開 (--commit-on-interrupt も使える)
+just train --no-limit     # 制限時間なしで学習する (train-resume にも付けられる)
 just train-watch          # 学習中のログを表示し続ける (別の端末で実行)
 just versus               # 旧モデル (main のモデル) と新モデル (最新) を、両方そろう盤面すべてで対戦させて強さを比べる
 just winrate-plot         # 学習中に記録した旧モデルとの勝率 (docs/training/*.csv) からグラフを描き直す
@@ -39,8 +40,9 @@ just test                 # ルールとモデル書き出しのテスト
 `just train-resume` は config.yaml と同じ盤面サイズのモデルから再開し、そのモデルが無ければ警告を出して新しく学習を始めます。
 AI は自分の盤面と状態に加えて、相手の盤面と状態も見ます。相手の分を足す前の古い観測のモデルからは再開できないので、`just train` で新しく学習してください (Web アプリと `just versus` では古いモデルもそのまま使えます)。
 
-学習の試合に制限時間はありません (`learn/config.yaml` の `game.grid.time_limit_seconds: null`)。どちらかが衝突するか盤面を埋めるまで続け、時間切れのスコア判定で決着することはありません。
-ただし、決着がつかずに回り続ける試合で学習が止まらないよう、18,000 ティック (30 分) まで決着がつかない試合は打ち切って引き分けに数えます。打ち切った試合があれば、学習のログに「うち打ち切り」として出します。
+学習の試合の制限時間は `learn/config.yaml` の `game.grid.time_limit_seconds` (既定 30 秒) です。`just train --no-limit` (`just train-resume --no-limit`) とすると制限時間なしにし、どちらかが衝突するか盤面を埋めるまで続けます。
+学習が進んで、時間切れのスコア判定で勝ち負けが決まる試合の割合が `train.time_up_warning_rate` (既定 30%) 以上になると、`--no-limit` を勧める警告をログと画面に出します (10 分に 1 回まで)。今の割合は、学習のログの「判定勝ち」で見られます。
+制限時間なしの学習では、決着がつかずに回り続ける試合で学習が止まらないよう、18,000 ティック (30 分) まで決着がつかない試合は打ち切って引き分けに数えます。打ち切った試合があれば、学習のログに「うち打ち切り」として出します。
 
 `just train` と `just train-resume` は、モデルの通算試合数が 10 万の倍数を越えるごとに、最新モデルを保存して `model update` というメッセージで git にコミットし、プッシュします。
 `--commit-on-interrupt` を付けると、Ctrl+C で中断して保存したあとにも同じようにコミットしてプッシュします (`--games` で指定した試合数を終えて止まったときはコミットしません)。
@@ -86,7 +88,7 @@ main にその盤面サイズのモデルが無いときは、学習は警告を
 just versus                     # ペアがそろう盤面すべてで 1000 試合ずつ
 just versus --size 8-8          # 幅 8・高さ 8 の盤面だけで 1000 試合 (--size 8 でもよい)
 just versus --games 4000        # 1つの盤面での試合数を変える (多いほど勝率の幅が狭まる)
-just versus --time-limit 30     # 制限時間を決めて対戦する (none なら制限時間なし。既定は config.yaml の null = 制限時間なし)
+just versus --time-limit none   # 制限時間を変えて対戦する (秒数か、none で制限時間なし。既定は config.yaml の値)
 just versus --safety new        # 新モデルにだけ安全装置を付ける (old・new・both・none。既定は none)
 just versus --old model/models/snake-model-16x16-<日時>.json  # 旧モデルの代わりにバックアップと比べる (その盤面だけ)
 just versus --old <JSON> --new <JSON>                         # 任意の2つのモデルを比べる

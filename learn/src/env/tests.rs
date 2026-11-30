@@ -35,6 +35,13 @@ fn timed_rules() -> Rules {
     rules
 }
 
+/// 制限時間なしのルール (just train --no-limit)
+fn untimed_rules() -> Rules {
+    let mut rules = rules();
+    rules.time_limit_ticks = None;
+    rules
+}
+
 fn pos(x: i32, y: i32) -> Position {
     Position { x, y }
 }
@@ -57,12 +64,12 @@ fn set_body(env: &mut GameEnv, player: usize, body: &[Position], dir: Direction)
 #[test]
 fn seconds_are_rounded_to_ticks() {
     let r = rules();
-    // config.yaml は制限時間なし (null)
-    assert_eq!(r.time_limit_ticks, None);
+    assert_eq!(r.time_limit_ticks, Some(300));
+    // null (制限時間なし) なら None
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("config.yaml");
     let mut game = Config::load(&path).unwrap().game;
-    game.grid.time_limit_seconds = Some(30.0);
-    assert_eq!(Rules::from_config(&game).time_limit_ticks, Some(300));
+    game.grid.time_limit_seconds = None;
+    assert_eq!(Rules::from_config(&game).time_limit_ticks, None);
     assert_eq!(r.normal_interval_ticks, 2);
     assert_eq!(r.boost_interval_ticks, 1);
     assert_eq!(r.boost_duration_ticks, 50);
@@ -316,7 +323,7 @@ fn time_up_is_decided_by_score() {
 
 #[test]
 fn without_time_limit_the_game_goes_on() {
-    let mut r = rules();
+    let mut r = untimed_rules();
     r.normal_interval_ticks = 10_000; // 動かないようにする
     let mut env = empty_env_with(r);
     env.fields[0].snake.score = 3;

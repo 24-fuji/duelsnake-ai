@@ -178,6 +178,9 @@ pub struct TrainConfig {
     /// save_interval_games ごとにモデルを保存した直後、旧モデル (main のモデル) とこの試合数だけ対戦させて勝率を記録する。0 なら対戦しない
     pub eval_games: u64,
     pub commit_interval_games: u64,
+    /// 統計を書き出す間に終わった試合のうち、時間切れのスコア判定で勝ち負けが決まった試合の割合がこれ以上なら、
+    /// 制限時間なし (--no-limit) での学習を勧める警告を出す。0 なら出さない
+    pub time_up_warning_rate: f64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
